@@ -98,7 +98,7 @@ All test data was synthetic, and it is never contacted: tests use fakes or dry-r
 
 - Business addresses now use the reserved `.example` TLD (RFC 2606), which can never be a real mailbox. That's 34 lines in 17 files, including the README.
 - Addresses that must stay on real free-mail or disposable domains, because the scoring rules match on them (`gmail.com`, `hotmail.com`, `yahoo.com.br`, `mailinator.com`), now have unmistakably synthetic local parts (`lead-fixture-NN`).
-- A case-insensitive scan finds no remaining real business domains.
+- A later submission audit ([MERIDIAN_AUDIT_REPORT.md](MERIDIAN_AUDIT_REPORT.md)) found a few addresses this pass had missed (`.env.example` comment, `a@b.co`, a consent `pageUrl`, two short free-mail addresses) and moved them to reserved domains or `lead-fixture-NN@` local parts.
 
 Phone numbers in tests are random Brazilian mobile numbers, or `+5511987654321`, a well-known placeholder. They're never dialed: no real messaging provider runs in any test, and offline mode blocks it. Accepted and documented.
 
@@ -187,15 +187,15 @@ Each provider's endpoint exists only when its secret is configured. Signatures a
 
 ## Validation performed
 
-| Command or check                                                  | Result                                                   |
-| ----------------------------------------------------------------- | -------------------------------------------------------- |
-| Git history scan (10 commits, 10 secret patterns)                 | 4 hits, all placeholders; `.env` never committed         |
-| Probe: Fastify request log with a tokenized URL (before the fix)  | Token present in the log; **after:** redacted (test)     |
-| Probe: 500 response body (before the fix)                         | Error message echoed; **after:** generic (test)          |
-| Probe: config error with invalid secrets                          | No value echoed                                          |
-| `npm audit` before / after                                        | 26 → 5 (none in runtime code paths that take user input) |
-| `npm run lint`, `typecheck`, `format:check`, `build`, `doctor`    | Pass                                                     |
-| `npm test` (unit)                                                 | 315 passed (11 new in `test/log-safety.test.ts`)         |
-| `npm run test:db` (integration + E2E)                             | 106 passed                                               |
-| `docker build` (runtime, release) + runtime smoke test            | Built; `/health/ready` ok; headers present               |
-| Case-insensitive scan for real business domains in tests and docs | 0 remaining                                              |
+| Command or check                                                  | Result                                                                                           |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Git history scan (10 commits, 10 secret patterns)                 | 4 hits, all placeholders; `.env` never committed                                                 |
+| Probe: Fastify request log with a tokenized URL (before the fix)  | Token present in the log; **after:** redacted (test)                                             |
+| Probe: 500 response body (before the fix)                         | Error message echoed; **after:** generic (test)                                                  |
+| Probe: config error with invalid secrets                          | No value echoed                                                                                  |
+| `npm audit` before / after                                        | 26 → 5 (none in runtime code paths that take user input)                                         |
+| `npm run lint`, `typecheck`, `format:check`, `build`, `doctor`    | Pass                                                                                             |
+| `npm test` (unit)                                                 | 315 passed (11 new in `test/log-safety.test.ts`)                                                 |
+| `npm run test:db` (integration + E2E)                             | 106 passed                                                                                       |
+| `docker build` (runtime, release) + runtime smoke test            | Built; `/health/ready` ok; headers present                                                       |
+| Case-insensitive scan for real business domains in tests and docs | 0 remaining at the time (a later audit found and fixed a few more; see MERIDIAN_AUDIT_REPORT.md) |

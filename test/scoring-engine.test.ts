@@ -7,7 +7,7 @@ function lead(overrides: Partial<ScorableLead> = {}): ScorableLead {
     source: 'typeform',
     firstName: 'Ana',
     lastName: 'Souza',
-    email: 'ana@gmail.com',
+    email: 'lead-fixture-10@gmail.com',
     phone: null,
     company: null,
     timezone: null,
@@ -43,7 +43,7 @@ describe('buildFacts', () => {
       lead({ company: 'Acme', fields: { message: 'hello', tags: ['a', 'b'], size: 10 } }),
       noFreeDomains,
     );
-    expect(facts['text']).toBe('Ana\nSouza\nAcme\nana@gmail.com\nhello\na\nb');
+    expect(facts['text']).toBe('Ana\nSouza\nAcme\nlead-fixture-10@gmail.com\nhello\na\nb');
   });
 });
 
@@ -161,7 +161,7 @@ describe('default rules (config/scoring.json)', () => {
   };
 
   const cases: Record<string, [Partial<ScorableLead>, Partial<ScorableLead>]> = {
-    'business-email': [{ email: 'ana@acme.example' }, { email: 'ana@hotmail.com' }],
+    'business-email': [{ email: 'ana@acme.example' }, { email: 'lead-fixture-11@hotmail.com' }],
     'valid-phone': [{ phone: '+5511987654321' }, { phone: null }],
     'has-company': [{ company: 'Acme' }, { company: null }],
     'budget-high': [{ fields: { budget: 10000 } }, { fields: { budget: 9999 } }],

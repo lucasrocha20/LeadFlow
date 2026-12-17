@@ -30,7 +30,7 @@ describe('typeformAdapter', () => {
 
   it('normalizes a form response', () => {
     expect(adapter.normalize(JSON.parse(rawBody.toString()))).toEqual({
-      externalId: 'a3a12ec67a1365927098a606107fac15',
+      externalId: 'fixture-response-token-0001',
       firstName: 'Maria',
       lastName: 'da Silva',
       email: 'maria.silva@acme.example',
@@ -47,8 +47,8 @@ describe('typeformAdapter', () => {
       consentEmail: true,
       consentMessaging: true,
       consentEvidence: {
-        formId: 'lT4Z3j',
-        responseToken: 'a3a12ec67a1365927098a606107fac15',
+        formId: 'LFform01',
+        responseToken: 'fixture-response-token-0001',
         submittedAt: '2026-09-23T12:00:00Z',
         questions: [
           {
@@ -101,7 +101,7 @@ describe('websiteFormAdapter', () => {
       at: '2026-09-23T12:00:00-03:00',
       ip: '203.0.113.7',
       userAgent: 'Mozilla/5.0',
-      pageUrl: 'https://acme.com/contact',
+      pageUrl: 'https://acme.example/contact',
     };
     expect(adapter.normalize({ ...payload, consent }).consentEvidence).toEqual({
       submissionId: 'sub_123',

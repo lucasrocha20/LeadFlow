@@ -2,8 +2,8 @@
   "event_id": "01JAB6T2QZ9Y3VQX4R3WJ5P1KD",
   "event_type": "form_response",
   "form_response": {
-    "form_id": "lT4Z3j",
-    "token": "a3a12ec67a1365927098a606107fac15",
+    "form_id": "LFform01",
+    "token": "fixture-response-token-0001",
     "submitted_at": "2026-09-23T12:00:00Z",
     "landed_at": "2026-09-23T11:58:31Z",
     "hidden": {
@@ -13,7 +13,7 @@
       "page": "/pricing"
     },
     "definition": {
-      "id": "lT4Z3j",
+      "id": "LFform01",
       "title": "Talk to sales",
       "fields": [
         {

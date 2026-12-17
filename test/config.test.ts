@@ -51,7 +51,7 @@ describe('loadConfig', () => {
 
   it("requires a provider's credentials only when it is selected", () => {
     expect(() =>
-      loadConfig({ ...validEnv, EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'a@b.co' }),
+      loadConfig({ ...validEnv, EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'sales@acme.example' }),
     ).toThrow(/RESEND_API_KEY/);
     expect(() =>
       loadConfig({ ...validEnv, MESSAGING_PROVIDER: 'whatsapp', WHATSAPP_ACCESS_TOKEN: 't' }),
