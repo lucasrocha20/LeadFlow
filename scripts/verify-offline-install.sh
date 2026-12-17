@@ -12,6 +12,7 @@
 #                   set to "" to use the configured registry or mirror)
 #   DATABASE_URL, REDIS_URL             if set: db:setup, doctor
 #   TEST_DATABASE_URL, TEST_REDIS_URL   if set: integration and E2E tests
+#   VERIFY_KEEP=1   keep the work directory after a successful run (failures always keep it)
 #
 # For a run with no network at all, wrap it in a network namespace with only loopback, with
 # PostgreSQL and Redis started inside it (as done in docs/meridian/FINAL_READINESS_REPORT.md).
@@ -77,7 +78,8 @@ if [ -n "${DATABASE_URL:-}" ] && [ -n "${REDIS_URL:-}" ]; then
   ready=""
   for _ in $(seq 1 60); do
     ready=$(node -e "fetch('http://127.0.0.1:${VERIFY_PORT:-3099}/health/ready').then(r=>r.text()).then(t=>console.log(t)).catch(()=>{})")
-    [ -n "$ready" ] && break
+    # Right after start, Redis may still be connecting (status "error"): wait for "ok".
+    [[ "$ready" == *'"status":"ok"'* ]] && break
     sleep 0.5
   done
   echo "ready: $ready"
@@ -99,4 +101,12 @@ else
 fi
 
 step "done"
-echo "Verified in $WORK (logs kept there)."
+# A successful run deletes its work directory (~500 MB with node_modules); failures keep it for
+# the logs. VERIFY_KEEP=1 keeps it either way.
+if [ "${VERIFY_KEEP:-}" = "1" ]; then
+  echo "Verified in $WORK (kept: VERIFY_KEEP=1)."
+else
+  cd /
+  rm -rf -- "$WORK"
+  echo "Verified; work directory removed."
+fi

@@ -114,7 +114,14 @@ describe.skipIf(!databaseUrl)('CRM sync (database)', () => {
     return lead;
   }
 
+  // createdAt has millisecond precision, and events inserted back to back can share a
+  // millisecond, in which case the sync orders them by their random id. Give each lead's events
+  // strictly increasing timestamps (never earlier than now), as separate real-world events have.
+  const lastEventAt = new Map<string, number>();
+
   async function addEvent(leadId: string, type: LeadEventType, payload: object = {}) {
+    const at = Math.max(Date.now(), (lastEventAt.get(leadId) ?? 0) + 1);
+    lastEventAt.set(leadId, at);
     const defaults: Partial<Record<LeadEventType, object>> = {
       captured: { source: 'test' },
       scored: { score: 80, tier: 'hot', matchedRules: [], disqualifiedBy: [] },
@@ -126,6 +133,7 @@ describe.skipIf(!databaseUrl)('CRM sync (database)', () => {
         type,
         channel: type === 'message_sent' || type === 'reply_received' ? 'email' : null,
         payload: { ...defaults[type], ...payload },
+        createdAt: new Date(at),
       },
     });
   }
