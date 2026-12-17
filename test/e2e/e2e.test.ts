@@ -1,8 +1,8 @@
 // End to end, from form webhook to CRM: the real API (createApi) and background pipeline
 // (startPipeline) against Postgres and Redis, with dry-run messaging and a recording CRM.
-// Uses the shipped config files and the seeded templates/sequences (`npm run db:seed`), and
+// Uses the shipped config files and the default templates/sequences (seeded by the test setup), and
 // its own BullMQ prefix, so a running dev worker never picks up its jobs.
-// Run with `npm run test:db`; skipped unless DATABASE_URL and REDIS_URL are set.
+// Run with `npm run test:e2e` (TEST_DATABASE_URL and TEST_REDIS_URL; see docs/meridian/TESTING.md).
 import { randomInt, randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { pino } from 'pino';
@@ -58,11 +58,12 @@ async function waitFor<T>(
   check: () => Promise<T | null | undefined | false>,
   timeoutMs = 20_000,
 ): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
+  // Monotonic: a wall-clock step (NTP, or the VM syncing with its host) must not end the wait.
+  const deadline = performance.now() + timeoutMs;
   for (;;) {
     const result = await check();
     if (result) return result;
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for: ${what}`);
+    if (performance.now() > deadline) throw new Error(`Timed out waiting for: ${what}`);
     await new Promise((r) => setTimeout(r, 100));
   }
 }
@@ -102,7 +103,7 @@ describe.skipIf(!databaseUrl || !redisUrl)(
     const { crm, contacts, deleted } = recordingCrm();
 
     // A new person each run: a business email (scores as hot with the budget below).
-    const email = `e2e-${randomUUID().slice(0, 8)}@acme-industries.com`;
+    const email = `e2e-${randomUUID().slice(0, 8)}@acme-industries.example`;
     const phone = `+55119${String(randomInt(10_000_000, 99_999_999))}`;
     const submission = (submissionId: string) => ({
       submissionId,

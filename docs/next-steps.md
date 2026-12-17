@@ -89,6 +89,8 @@ The rules in `config/scoring.json` are hand-tuned. With real data:
 
 ### 3.4 LLM-assisted qualification (M)
 
+> **Out of scope for the Meridian readiness work**, which excludes AI model inference (see `docs/meridian/MILESTONES.md`). Kept here as a product idea only.
+
 Phase 2 step 5, not done. Classify free-text answers (intent, urgency, budget mentioned in prose) and feed the result into the rule engine as a fact (e.g. `llm.intent`), so the scoring stays explainable and configurable in JSON. Guardrails:
 
 - Run it as a step in `qualifyLead` with a strict timeout and fall back to rules-only on failure.
@@ -146,7 +148,7 @@ The plan deliberately left advanced observability out of v1. Once in production:
 
 ### 4.4 Metrics at volume (S–M)
 
-`src/admin/metrics.ts` computes everything with raw SQL over `LeadEvent` on each request. That's fine for thousands of leads, not for millions. When it slows down, add a daily rollup table or a materialized view refreshed by the worker, and keep the raw queries for short windows.
+`src/admin/metrics.ts` computes everything with raw SQL over `LeadEvent` on each request. That should be fine at pilot volume (not measured yet; see 4.6), but not for millions of leads. When it slows down, add a daily rollup table or a materialized view refreshed by the worker, and keep the raw queries for short windows.
 
 ### 4.5 Event table growth (S)
 

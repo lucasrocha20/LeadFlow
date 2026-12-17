@@ -16,6 +16,22 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...validEnv, PORT: '8080' }).PORT).toBe(8080);
   });
 
+  it('defaults the shutdown timeout to 30 s and accepts an override', () => {
+    expect(loadConfig(validEnv).SHUTDOWN_TIMEOUT_MS).toBe(30_000);
+    expect(loadConfig({ ...validEnv, SHUTDOWN_TIMEOUT_MS: '5000' }).SHUTDOWN_TIMEOUT_MS).toBe(5000);
+    expect(() => loadConfig({ ...validEnv, SHUTDOWN_TIMEOUT_MS: '0' })).toThrow(
+      /SHUTDOWN_TIMEOUT_MS/,
+    );
+  });
+
+  it('accepts native localhost URLs, including a Redis password and database index', () => {
+    const config = loadConfig({
+      DATABASE_URL: 'postgresql://leadflow:pw@127.0.0.1:5432/leadflow?schema=public',
+      REDIS_URL: 'redis://:pw@127.0.0.1:6379/2',
+    });
+    expect(config.REDIS_URL).toBe('redis://:pw@127.0.0.1:6379/2');
+  });
+
   it('throws when DATABASE_URL is missing', () => {
     expect(() => loadConfig({ REDIS_URL: validEnv.REDIS_URL })).toThrow(/DATABASE_URL/);
   });

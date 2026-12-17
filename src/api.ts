@@ -17,6 +17,7 @@ import { createOptOut } from './inbound/optOut.js';
 import { verifyUnsubscribeToken } from './inbound/unsubscribe.js';
 import { loggerOptions } from './logger.js';
 import { createJobQueue, createQueueMonitor } from './queue.js';
+import { connectionErrorLogger } from './startup.js';
 
 export interface ApiDeps {
   config: Config;
@@ -43,7 +44,18 @@ export async function createApi({
   crm,
 }: ApiDeps) {
   const warn = (msg: string) => (err: unknown) => app.log.warn({ err }, msg);
-  const queue = createJobQueue(redis, warn('redis connection error'), { prefix });
+  // One log line per outage (plus a periodic count), not one per queue per reconnect attempt.
+  const redisErrors = connectionErrorLogger(
+    {
+      warn: (obj, msg) => app.log.warn(obj, msg),
+      error: (obj, msg) => app.log.error(obj, msg),
+      info: (obj, msg) => app.log.info(obj, msg),
+    },
+    'redis connection error',
+  );
+  redis.on('ready', redisErrors.onReady);
+  const onRedisError = (err: Error) => redisErrors.onError(err);
+  const queue = createJobQueue(redis, onRedisError, { prefix });
   const formAdapters = createFormAdapters(config);
   const replyAdapters = createReplyAdapters(config);
   const unsubscribeSecret = config.UNSUBSCRIBE_SECRET;
@@ -51,9 +63,7 @@ export async function createApi({
     config.CRM_PROVIDER === 'hubspot' ? config.HUBSPOT_CLIENT_SECRET : undefined;
   const publicBaseUrl = config.PUBLIC_BASE_URL;
   const adminToken = config.ADMIN_TOKEN;
-  const monitor = adminToken
-    ? createQueueMonitor(redis, warn('redis connection error'), { prefix })
-    : undefined;
+  const monitor = adminToken ? createQueueMonitor(redis, onRedisError, { prefix }) : undefined;
 
   const app = await buildApp({
     config,
@@ -121,6 +131,7 @@ export async function createApi({
     },
     /** Closes the app and its queues (not `db` or `redis`, which the caller owns). */
     async close() {
+      redis.off('ready', redisErrors.onReady);
       await app.close();
       await queue.close();
       await monitor?.close();

@@ -1,15 +1,28 @@
 import { isSupportedCountry, type CountryCode } from 'libphonenumber-js';
 import { z } from 'zod';
+import { CRM_FAILURE_PATTERN, MESSAGE_FAILURE_PATTERN } from './dryRun/failures.js';
+import { isLoopbackUrl } from './dryRun/offline.js';
 
 // Empty values in .env (e.g. `TYPEFORM_WEBHOOK_SECRET=`) mean "not set".
 const emptyAsUndefined = (v: unknown) => (v === '' ? undefined : v);
 const optionalSecret = z.preprocess(emptyAsUndefined, z.string().optional());
+
+const boolFlag = z.preprocess(
+  emptyAsUndefined,
+  z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+);
 
 const baseSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().default('0.0.0.0'),
   PORT: z.coerce.number().int().positive().default(3000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  // On SIGINT/SIGTERM, how long the API and worker wait for in-flight requests and jobs before
+  // exiting anyway (exit code 1).
+  SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
 
@@ -59,7 +72,7 @@ const baseSchema = z.object({
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: optionalSecret,
 
   EMAIL_PROVIDER: z.enum(['dry-run', 'resend']).default('dry-run'),
-  // Sender address, e.g. "Acme Sales <sales@acme.com>".
+  // Sender address, e.g. "Acme Sales <sales@acme.example>".
   EMAIL_FROM: optionalSecret,
   RESEND_API_KEY: optionalSecret,
 
@@ -69,6 +82,28 @@ const baseSchema = z.object({
   // Unsubscribe links (`{{unsubscribeUrl}}` in templates) need both.
   PUBLIC_BASE_URL: z.preprocess(emptyAsUndefined, z.url({ protocol: /^https?$/ }).optional()),
   UNSUBSCRIBE_SECRET: optionalSecret,
+
+  // Offline mode: refuse any configuration that would reach another machine (real providers,
+  // a remote alert webhook) and block non-loopback fetch() calls at runtime.
+  OFFLINE_MODE: boolFlag,
+  // Dry-run adapters: append every simulated call to this JSONL file (unset: log only).
+  DRY_RUN_RECORD_PATH: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
+  // Simulated failures per integration (dry-run only): none | temporary | temporary:N |
+  // permanent, plus rate_limit | rate_limit:N for the CRM. See src/dryRun/failures.ts.
+  // Simulated provider latency for every dry-run call, in ms (default 0).
+  DRY_RUN_LATENCY_MS: z.coerce.number().int().min(0).max(120_000).default(0),
+  DRY_RUN_EMAIL_FAILURE: z.preprocess(
+    emptyAsUndefined,
+    z.string().regex(MESSAGE_FAILURE_PATTERN).default('none'),
+  ),
+  DRY_RUN_WHATSAPP_FAILURE: z.preprocess(
+    emptyAsUndefined,
+    z.string().regex(MESSAGE_FAILURE_PATTERN).default('none'),
+  ),
+  DRY_RUN_CRM_FAILURE: z.preprocess(
+    emptyAsUndefined,
+    z.string().regex(CRM_FAILURE_PATTERN).default('none'),
+  ),
 
   // CRM sync: `dry-run` logs what would be pushed.
   CRM_PROVIDER: z.enum(['dry-run', 'hubspot']).default('dry-run'),
@@ -121,6 +156,39 @@ const configSchema = baseSchema.superRefine((config, ctx) => {
       path: [config.PUBLIC_BASE_URL ? 'UNSUBSCRIBE_SECRET' : 'PUBLIC_BASE_URL'],
       message: 'PUBLIC_BASE_URL and UNSUBSCRIBE_SECRET must be set together',
     });
+  }
+  // A simulated failure only makes sense for a dry-run provider; refuse it otherwise so it
+  // can't be mistaken for a setting of the real provider.
+  for (const [key, provider] of [
+    ['DRY_RUN_EMAIL_FAILURE', 'EMAIL_PROVIDER'],
+    ['DRY_RUN_WHATSAPP_FAILURE', 'MESSAGING_PROVIDER'],
+    ['DRY_RUN_CRM_FAILURE', 'CRM_PROVIDER'],
+  ] as const) {
+    if (config[key] !== 'none' && config[provider] !== 'dry-run') {
+      ctx.addIssue({
+        code: 'custom',
+        path: [key],
+        message: `Only applies when ${provider}=dry-run`,
+      });
+    }
+  }
+  if (config.OFFLINE_MODE) {
+    for (const provider of ['MESSAGING_PROVIDER', 'EMAIL_PROVIDER', 'CRM_PROVIDER'] as const) {
+      if (config[provider] !== 'dry-run') {
+        ctx.addIssue({
+          code: 'custom',
+          path: [provider],
+          message: 'Must be dry-run when OFFLINE_MODE=true',
+        });
+      }
+    }
+    if (config.ALERT_WEBHOOK_URL && !isLoopbackUrl(config.ALERT_WEBHOOK_URL)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ALERT_WEBHOOK_URL'],
+        message: 'Must be unset or a loopback URL when OFFLINE_MODE=true',
+      });
+    }
   }
   for (const [selector, value, keys] of requiredFor) {
     if (config[selector] !== value) continue;

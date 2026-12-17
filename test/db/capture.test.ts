@@ -1,5 +1,6 @@
-// Runs against the real Postgres (and Redis for the end-to-end case): `npm run test:db`.
-// Skipped when DATABASE_URL is not set, e.g. in CI.
+// Runs against the real Postgres (and Redis for the end-to-end case): `npm run test:integration`.
+// The global setup guarantees a migrated, seeded *_test database and a separate Redis
+// database, or refuses to run (docs/meridian/TESTING.md).
 import { randomUUID } from 'node:crypto';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -10,6 +11,7 @@ import { createCaptureLead } from '../../src/capture/captureLead.js';
 import type { LeadInput } from '../../src/capture/types.js';
 import { createDb } from '../../src/db.js';
 import { LEAD_CAPTURED, createJobQueue, type JobQueue } from '../../src/queue.js';
+import { deleteKeys, testPrefix } from './support.js';
 import { fakeQueue, testAppDeps } from '../helpers.js';
 
 const databaseUrl = process.env['DATABASE_URL'];
@@ -193,8 +195,9 @@ describe.skipIf(!databaseUrl)('captureLead (database)', () => {
   describe.skipIf(!redisUrl)('end to end with Redis', () => {
     it('a replayed website webhook creates one lead and one lead.captured job', async () => {
       const redis = new Redis(redisUrl!, { maxRetriesPerRequest: null });
-      const queue = createJobQueue(redis);
-      const inspect = new Queue(LEAD_CAPTURED, { connection: redis });
+      const prefix = testPrefix('capture');
+      const queue = createJobQueue(redis, undefined, { prefix });
+      const inspect = new Queue(LEAD_CAPTURED, { connection: redis, prefix });
       const app = await buildApp(
         testAppDeps({
           formAdapters: createFormAdapters({
@@ -234,6 +237,7 @@ describe.skipIf(!databaseUrl)('captureLead (database)', () => {
         await app.close();
         await inspect.close();
         await queue.close();
+        await deleteKeys(redis, prefix);
         redis.disconnect();
       }
     });

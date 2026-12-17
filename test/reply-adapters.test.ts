@@ -94,16 +94,16 @@ describe('emailReplyAdapter', () => {
   it('extracts and normalizes the sender address', () => {
     expect(
       adapter.parse({
-        from: 'Ana Souza <Ana.Souza@Acme.com>',
+        from: 'Ana Souza <Ana.Souza@Acme.EXAMPLE>',
         subject: 'Re: Following up',
         text: 'Sure, Tuesday works',
-        messageId: '<abc@mail.acme.com>',
+        messageId: '<abc@mail.acme.example>',
       }),
     ).toEqual([
       {
         channel: 'email',
-        externalId: '<abc@mail.acme.com>',
-        from: 'ana.souza@acme.com',
+        externalId: '<abc@mail.acme.example>',
+        from: 'ana.souza@acme.example',
         text: 'Sure, Tuesday works',
         subject: 'Re: Following up',
         receivedAt: expect.any(Date),
@@ -112,7 +112,7 @@ describe('emailReplyAdapter', () => {
   });
 
   it('falls back to a payload hash for the id and skips unusable senders', () => {
-    const [message] = adapter.parse({ from: 'ana@acme.com', text: 'hi' });
+    const [message] = adapter.parse({ from: 'ana@acme.example', text: 'hi' });
     expect(message!.externalId).toMatch(/^[0-9a-f]{64}$/);
     expect(adapter.parse({ from: 'not an address' })).toEqual([]);
     expect(() => adapter.parse({ text: 'no sender' })).toThrow();

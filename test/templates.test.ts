@@ -51,7 +51,7 @@ describe('leadTemplateVars', () => {
     const vars = leadTemplateVars({
       firstName: 'Ana',
       lastName: 'Souza',
-      email: 'ana@acme.com',
+      email: 'ana@acme.example',
       phone: null,
       company: 'Acme',
       source: 'website',
@@ -63,7 +63,7 @@ describe('leadTemplateVars', () => {
       firstName: 'Ana',
       lastName: 'Souza',
       fullName: 'Ana Souza',
-      email: 'ana@acme.com',
+      email: 'ana@acme.example',
       phone: undefined,
       company: 'Acme',
       source: 'website',

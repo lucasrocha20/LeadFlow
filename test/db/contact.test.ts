@@ -1,5 +1,6 @@
-// Runs against the real Postgres (and Redis for the end-to-end cases): `npm run test:db`.
-// Skipped when DATABASE_URL is not set, e.g. in CI.
+// Runs against the real Postgres (and Redis for the end-to-end cases): `npm run test:integration`.
+// The global setup guarantees a migrated, seeded *_test database and a separate Redis
+// database, or refuses to run (docs/meridian/TESTING.md).
 import { randomUUID } from 'node:crypto';
 import { Queue, QueueEvents, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -30,6 +31,7 @@ import {
   type LeadQualifiedJob,
   type SendMessageJob,
 } from '../../src/queue.js';
+import { deleteKeys, testPrefix } from './support.js';
 import { fakeQueue, testAppDeps } from '../helpers.js';
 
 const databaseUrl = process.env['DATABASE_URL'];
@@ -405,7 +407,8 @@ describe.skipIf(!databaseUrl)('first contact (database)', () => {
   describe.skipIf(!redisUrl)('end to end with Redis (dry-run style adapters)', () => {
     it('a hot webhook lead gets WhatsApp and email within seconds, plus a rep alert', async () => {
       const redis = new Redis(redisUrl!, { maxRetriesPerRequest: null });
-      const queue = createJobQueue(redis);
+      const prefix = testPrefix('contact');
+      const queue = createJobQueue(redis, undefined, { prefix });
       const workerConnection = redis.duplicate();
       const a = adapters();
       const qualify = createQualifyLead(db, queue, loadScoringRules('config/scoring.json'));
@@ -421,12 +424,15 @@ describe.skipIf(!databaseUrl)('first contact (database)', () => {
       const workers = [
         new Worker<LeadCapturedJob>(LEAD_CAPTURED, (job) => qualify(job.data), {
           connection: workerConnection,
+          prefix,
         }),
         new Worker<LeadQualifiedJob>(LEAD_QUALIFIED, (job) => planContact(job.data), {
           connection: workerConnection,
+          prefix,
         }),
         new Worker<SendMessageJob>(SEND_MESSAGE, (job) => runSendMessageJob(send, job), {
           connection: workerConnection,
+          prefix,
         }),
       ];
       const app = await buildApp(
@@ -492,6 +498,7 @@ describe.skipIf(!databaseUrl)('first contact (database)', () => {
         await app.close();
         await Promise.all(workers.map((w) => w.close()));
         await queue.close();
+        await deleteKeys(redis, prefix);
         redis.disconnect();
         workerConnection.disconnect();
       }
@@ -499,10 +506,11 @@ describe.skipIf(!databaseUrl)('first contact (database)', () => {
 
     it('retries a failing send with BullMQ and records message_failed after the last attempt', async () => {
       const redis = new Redis(redisUrl!, { maxRetriesPerRequest: null });
+      const prefix = testPrefix('contact');
       const workerConnection = redis.duplicate();
       const eventsConnection = redis.duplicate();
-      const sendQueue = new Queue<SendMessageJob>(SEND_MESSAGE, { connection: redis });
-      const events = new QueueEvents(SEND_MESSAGE, { connection: eventsConnection });
+      const sendQueue = new Queue<SendMessageJob>(SEND_MESSAGE, { connection: redis, prefix });
+      const events = new QueueEvents(SEND_MESSAGE, { connection: eventsConnection, prefix });
       const a = adapters();
       // Records how many failures were already logged when each attempt starts.
       const failuresSeen: number[] = [];
@@ -520,6 +528,7 @@ describe.skipIf(!databaseUrl)('first contact (database)', () => {
         (job) => runSendMessageJob(send, job),
         {
           connection: workerConnection,
+          prefix,
         },
       );
 
@@ -551,6 +560,7 @@ describe.skipIf(!databaseUrl)('first contact (database)', () => {
         await worker.close();
         await events.close();
         await sendQueue.close();
+        await deleteKeys(redis, prefix);
         [redis, workerConnection, eventsConnection].forEach((c) => c.disconnect());
       }
     });

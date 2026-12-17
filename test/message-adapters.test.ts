@@ -35,7 +35,7 @@ function requestOf(fetchMock: ReturnType<typeof fakeFetch>) {
 
 describe('resendAdapter', () => {
   const send = (fetchMock: typeof fetch, template = emailTemplate) =>
-    resendAdapter({ apiKey: 'key', from: 'Sales <s@acme.com>', fetch: fetchMock }).send({
+    resendAdapter({ apiKey: 'key', from: 'Sales <s@acme.example>', fetch: fetchMock }).send({
       to: 'ana@example.com',
       template,
       vars,
@@ -53,7 +53,7 @@ describe('resendAdapter', () => {
         'idempotency-key': 'first-contact:lead-1:email',
       },
       body: {
-        from: 'Sales <s@acme.com>',
+        from: 'Sales <s@acme.example>',
         to: ['ana@example.com'],
         subject: 'Hi Ana',
         text: 'Hello Ana from your company',
@@ -63,7 +63,7 @@ describe('resendAdapter', () => {
 
   it('adds List-Unsubscribe headers when the message has an unsubscribe link', async () => {
     const fetchMock = fakeFetch(200, { id: 'x' });
-    await resendAdapter({ apiKey: 'key', from: 's@acme.com', fetch: fetchMock }).send({
+    await resendAdapter({ apiKey: 'key', from: 's@acme.example', fetch: fetchMock }).send({
       to: 'ana@example.com',
       template: emailTemplate,
       vars: { ...vars, unsubscribeUrl: 'https://leads.example.com/unsubscribe?lead=1&token=t' },
@@ -146,7 +146,7 @@ describe('whatsappAdapter', () => {
 });
 
 describe('dryRunAdapter', () => {
-  it('logs the rendered message and returns a fake id', async () => {
+  it('logs the message without personal data and returns a fake id', async () => {
     const log = { info: vi.fn() };
     const { externalId } = await dryRunAdapter(log).send({
       to: 'ana@example.com',
@@ -156,12 +156,12 @@ describe('dryRunAdapter', () => {
     });
     expect(externalId).toMatch(/^dry-run-/);
     expect(log.info).toHaveBeenCalledWith(
-      expect.objectContaining({
-        to: 'ana@example.com',
-        subject: 'Hi Ana',
-        body: 'Hello Ana from your company',
-      }),
+      expect.objectContaining({ externalId, recipient: 'a***@example.com', channel: 'email' }),
       'dry-run message',
     );
+    // The recipient and the rendered text stay out of the log (they're in the record file).
+    const logged = JSON.stringify(log.info.mock.calls);
+    expect(logged).not.toContain('ana@example.com');
+    expect(logged).not.toContain('Hello Ana');
   });
 });

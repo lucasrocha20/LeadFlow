@@ -1,5 +1,6 @@
-// Runs against the real Postgres (and Redis for the queue cases): `npm run test:db`.
-// Skipped when DATABASE_URL is not set, e.g. in CI.
+// Runs against the real Postgres (and Redis for the queue cases): `npm run test:integration`.
+// The global setup guarantees a migrated, seeded *_test database and a separate Redis
+// database, or refuses to run (docs/meridian/TESTING.md).
 import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -19,6 +20,7 @@ import {
 import { createRunFollowUpStep } from '../../src/followup/runStep.js';
 import type { LeadEventType, Prisma } from '../../src/generated/prisma/client.js';
 import { WORK_QUEUES, createQueueMonitor } from '../../src/queue.js';
+import { deleteKeys, testPrefix } from './support.js';
 import { fakeQueue, testAppDeps } from '../helpers.js';
 
 const databaseUrl = process.env['DATABASE_URL'];
@@ -487,11 +489,13 @@ describe.skipIf(!databaseUrl)('admin (database)', () => {
 
   describe.skipIf(!redisUrl)('queues (Redis)', () => {
     const redis = new Redis(redisUrl!, { maxRetriesPerRequest: null });
-    const monitor = createQueueMonitor(redis);
+    const prefix = testPrefix('admin');
+    const monitor = createQueueMonitor(redis, undefined, { prefix });
     const token = 't'.repeat(32);
 
     afterAll(async () => {
       await monitor.close();
+      await deleteKeys(redis, prefix);
       redis.disconnect();
     });
 

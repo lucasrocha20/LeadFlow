@@ -6,7 +6,7 @@ export const REPLY_SECRET_HEADER = 'x-webhook-secret';
 
 // Generic JSON for inbound email, relayed by whichever inbound-mail service is used.
 const emailReplySchema = z.object({
-  /** "Ana Souza <ana@acme.com>" or a bare address. */
+  /** "Ana Souza <ana@acme.example>" or a bare address. */
   from: z.string().min(1),
   subject: z.string().optional(),
   text: z.string().optional(),

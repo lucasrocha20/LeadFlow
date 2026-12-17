@@ -1,5 +1,6 @@
-// Runs against the real Postgres (and Redis for the end-to-end cases): `npm run test:db`.
-// Skipped when DATABASE_URL is not set, e.g. in CI.
+// Runs against the real Postgres (and Redis for the end-to-end cases): `npm run test:integration`.
+// The global setup guarantees a migrated, seeded *_test database and a separate Redis
+// database, or refuses to run (docs/meridian/TESTING.md).
 import { randomUUID } from 'node:crypto';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -24,6 +25,7 @@ import { hubspotWebhook } from '../../src/crm/webhook.js';
 import { createDb } from '../../src/db.js';
 import type { LeadEventType, Prisma } from '../../src/generated/prisma/client.js';
 import { CRM_SYNC, createJobQueue, type CrmSyncJob } from '../../src/queue.js';
+import { deleteKeys, testPrefix } from './support.js';
 import { fakeQueue } from '../helpers.js';
 
 const databaseUrl = process.env['DATABASE_URL'];
@@ -335,7 +337,8 @@ describe.skipIf(!databaseUrl)('CRM sync (database)', () => {
   describe.skipIf(!redisUrl)('end to end with Redis', () => {
     it('syncs through BullMQ, waiting out a 429 without using up an attempt', async () => {
       const redis = new Redis(redisUrl!, { maxRetriesPerRequest: null });
-      const queue = createJobQueue(redis);
+      const prefix = testPrefix('crm');
+      const queue = createJobQueue(redis, undefined, { prefix });
       const workerConnection = redis.duplicate();
       const { crm, contacts } = fakeCrm();
       crm.upsertContact.mockRejectedValueOnce(new CrmRateLimitError('429', 300));
@@ -351,7 +354,7 @@ describe.skipIf(!databaseUrl)('CRM sync (database)', () => {
               return Worker.RateLimitError();
             },
           }),
-        { connection: workerConnection },
+        { connection: workerConnection, prefix },
       );
 
       try {
@@ -374,6 +377,7 @@ describe.skipIf(!databaseUrl)('CRM sync (database)', () => {
       } finally {
         await worker.close();
         await queue.close();
+        await deleteKeys(redis, prefix);
         redis.disconnect();
         workerConnection.disconnect();
       }

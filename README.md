@@ -1,20 +1,22 @@
 # LeadFlow
 
-**Automated lead follow-up: from form submission to CRM in under a second, with no manual work.**
+**Automated lead follow-up: capture, qualification, immediate contact, scheduled follow-up and CRM sync, with no manual work.**
 
-LeadFlow captures leads from web forms, scores them against configurable rules, contacts them right away over WhatsApp and email, follows up on a schedule until they reply, and keeps HubSpot up to date. Every step is written to an append-only audit trail, and every job is idempotent, so retries and duplicate webhooks never send a message twice.
+LeadFlow captures leads from web forms, scores them against configurable rules, contacts them right away over WhatsApp and email, follows up on a schedule until they reply, and keeps HubSpot up to date. Every step is written to an append-only audit trail, and every stage is idempotent: duplicate webhooks and redelivered jobs don't create duplicate leads or messages (the one remaining crash window is documented in [ARCHITECTURE.md](docs/meridian/ARCHITECTURE.md#reliability-model)).
+
+**Why.** Leads go cold in minutes, while manual follow-up takes hours and stops after a try or two. LeadFlow answers every lead immediately on the right channel, keeps following up until the lead replies or opts out, respects consent and quiet hours, and gives sales a CRM timeline of everything that happened. Nobody has to copy data between tools.
 
 ```
 form webhook ─▶ capture ─▶ qualification ─▶ first contact ─▶ follow-up sequence ─▶ CRM sync
                  (dedupe)    (hot/warm/cold)   (WhatsApp/email)   (stops on reply or opt-out)
 ```
 
-![Node](https://img.shields.io/badge/Node-%E2%89%A520-339933?logo=node.js&logoColor=white)
+![Node](https://img.shields.io/badge/Node-22-339933?logo=node.js&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![Fastify](https://img.shields.io/badge/Fastify-5-000000?logo=fastify)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Prisma%207-4169E1?logo=postgresql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-BullMQ-DC382D?logo=redis&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-300%2B-brightgreen)
+![Tests](https://img.shields.io/badge/tests-400%2B-brightgreen)
 
 ---
 
@@ -40,7 +42,7 @@ form webhook ─▶ capture ─▶ qualification ─▶ first contact ─▶ fol
 
 ![Leads and metrics](docs/screenshots/terminal-metrics.png)
 
-> Screenshots come from a local run in `dry-run` mode, where messages and CRM calls are logged instead of sent.
+> Screenshots come from a local run in `dry-run` mode, where messages and CRM calls are recorded instead of sent.
 
 ---
 
@@ -74,15 +76,22 @@ form webhook ─▶ capture ─▶ qualification ─▶ first contact ─▶ fol
 ### CRM sync (HubSpot)
 
 - Pull-based sync: pushes the contact, maps the lifecycle stage and logs each event as a CRM activity.
-- Cursor-based, so nothing is sent twice. Handles CRM rate limits (queue-wide backoff) and has a **dead-letter queue** plus a requeue command.
+- Cursor-based: each event is pushed once (a crash in the middle of a sync can repeat a note; see `docs/next-steps.md` §2.5). Handles CRM rate limits (queue-wide backoff) and has a **dead-letter queue** plus a requeue command.
 - HubSpot → LeadFlow webhooks (for example, a contact moved to the `customer` lifecycle stage converts the lead).
 
 ### Operations
 
 - **Admin API** (`/admin/api`): leads (keyset pagination), lead timeline, pause/resume sequences, queue stats, retry failed jobs, CRM requeue.
 - **Metrics**: time to first contact (median/p90), reply rate per sequence step, conversion by source and tier, send failure rates.
-- **Alerts** for queue backlog, stuck jobs and send failures, posted to Slack, with a Redis-backed cooldown so several workers notify only once.
+- **Alerts** for queue backlog, long-waiting jobs, send failures and parked CRM syncs, posted to a Slack-compatible webhook, with a Redis-backed cooldown so several workers notify only once.
 - **Bull Board** queue UI behind the admin token.
+- **`npm run doctor`** checks a machine's setup (config, Postgres migrated and seeded, Redis, which providers would go online).
+
+### Offline development and testing
+
+- Every integration has a deterministic **dry-run** provider that records each call and can simulate temporary/permanent failures, rate limits and latency. See [DRY_RUN_MODE.md](docs/meridian/DRY_RUN_MODE.md).
+- **`OFFLINE_MODE=true`** refuses real providers and blocks any non-loopback request, so a local run can't reach the internet.
+- Unit, integration and end-to-end test suites. The last two run only against a dedicated, guarded `*_test` database.
 
 ### Privacy and hardening (LGPD/GDPR)
 
@@ -90,6 +99,7 @@ form webhook ─▶ capture ─▶ qualification ─▶ first contact ─▶ fol
 - **Suppression list** of hashed addresses that must never be contacted again, checked on every capture.
 - **Right to access / erasure** endpoints, plus automatic **data retention** that erases inactive leads.
 - Per-IP **rate limiting** (Redis-backed, fails open), `trust proxy` configuration, readiness checks.
+- Tokens and query strings are kept out of logs, server errors are answered generically, and baseline security headers are set ([SECURITY_AUDIT.md](docs/meridian/SECURITY_AUDIT.md)).
 
 ---
 
@@ -118,32 +128,56 @@ form webhook ─▶ capture ─▶ qualification ─▶ first contact ─▶ fol
                  └───────────────────────────────────────┘
 ```
 
-Design choices worth highlighting:
+More detail in [docs/meridian/ARCHITECTURE.md](docs/meridian/ARCHITECTURE.md). Design choices worth highlighting:
 
-- **Idempotency everywhere.** Each stage writes a `LeadEvent` with a unique `dedupeKey` derived from its input and enqueues the next job using the event id as the job id. A crash between "write" and "enqueue" is fixed by a plain retry, with no duplicates.
+- **Idempotency everywhere.** Each stage writes a `LeadEvent` with a unique `dedupeKey` derived from its input and enqueues the next job using the event id as the job id. A crash between "write" and "enqueue" is fixed by a plain retry, with no duplicates (tested in `test/e2e/resilience.test.ts`).
 - **Append-only audit trail.** `LeadEvent` is the single source for the timeline, the metrics and the CRM activity feed.
 - **Testable by construction.** `buildApp(deps)` takes every dependency as an argument, and adapters take `fetch` as a parameter. Unit tests run with fakes and no network. A separate DB suite runs the real pipeline end to end on isolated queues.
 - **Configuration as data.** Scoring rules, channel strategy, quiet hours, CRM stage mapping, templates and sequences can all change without a deploy.
 
-**Stack:** TypeScript (ESM, strict) · Node ≥ 20 · Fastify 5 · PostgreSQL + Prisma 7 · Redis + BullMQ · Zod 4 · Vitest · Docker · GitHub Actions.
+**Stack:** TypeScript (ESM, strict) · Node 22 · Fastify 5 · PostgreSQL + Prisma 7 · Redis + BullMQ · Zod 4 · Vitest · GitHub Actions · Docker (optional, for local services and deployment images).
 
 ---
 
 ## Getting started
 
-You need **Node 20+** and **Docker**.
+### Prerequisites
+
+- **Node.js 22** and npm
+- **PostgreSQL** and **Redis**, either installed on the machine or from Docker Compose
+- No internet access is needed after `npm ci`. No accounts or credentials are needed: every provider defaults to dry-run.
+
+Full requirements and every setting: [docs/meridian/ENVIRONMENT.md](docs/meridian/ENVIRONMENT.md).
 
 ### 1. Install and start the infrastructure
 
 ```bash
 git clone https://github.com/lucasrocha20/LeadFlow.git
 cd LeadFlow
-npm install
+npm ci
 cp .env.example .env
-docker compose up -d --wait     # Postgres + Redis
 ```
 
-> If ports 5432/6379/3000 are already taken, change `POSTGRES_PORT`, `REDIS_PORT`, `PORT` and the ports in `DATABASE_URL`/`REDIS_URL` in `.env`.
+Then start PostgreSQL and Redis in one of two ways:
+
+- **Natively (no Docker).** Install and start both services, then create the database:
+
+  ```bash
+  sudo -u postgres psql -c "CREATE ROLE leadflow WITH LOGIN PASSWORD 'leadflow' CREATEDB;"
+  sudo -u postgres createdb -O leadflow leadflow
+  sudo -u postgres createdb -O leadflow leadflow_test   # for the integration/E2E tests
+  ```
+
+  The defaults in `.env` already point at `localhost:5432` and `localhost:6379`. Step-by-step instructions, including installing the services: [docs/meridian/NATIVE_SETUP.md](docs/meridian/NATIVE_SETUP.md).
+
+- **With Docker (optional):**
+
+  ```bash
+  docker compose up -d --wait     # Postgres 17 + Redis 7 on 127.0.0.1
+  docker compose exec postgres createdb -U leadflow leadflow_test   # for the integration/E2E tests
+  ```
+
+> If ports 5432/6379/3000 are already taken, change `PORT` and the ports in `DATABASE_URL`/`REDIS_URL`/`TEST_*` in `.env` (and `POSTGRES_PORT`/`REDIS_PORT` for Compose).
 
 ### 2. Enable the endpoints you want to try
 
@@ -155,17 +189,25 @@ REPLY_WEBHOOK_SECRET=my-reply-secret
 ADMIN_TOKEN=my-admin-token-at-least-24-chars
 ```
 
-Keep `MESSAGING_PROVIDER`, `EMAIL_PROVIDER` and `CRM_PROVIDER` on `dry-run` for now. Nothing is really sent: messages and CRM calls are written to the worker log.
+Keep `MESSAGING_PROVIDER`, `EMAIL_PROVIDER` and `CRM_PROVIDER` on `dry-run` for now. Nothing is really sent:
+
+- every message and CRM call is recorded to `var/dry-run.jsonl` (`tail -f` it) and summarized in the worker log;
+- `OFFLINE_MODE=true` (the default in `.env.example`) guarantees nothing leaves the machine;
+- `DRY_RUN_*_FAILURE` and `DRY_RUN_LATENCY_MS` simulate provider failures and slowness.
+
+See [docs/meridian/DRY_RUN_MODE.md](docs/meridian/DRY_RUN_MODE.md).
 
 ### 3. Create the database and run
 
 ```bash
-npm run db:deploy     # apply migrations
-npm run db:seed       # default templates and follow-up sequences
+npm run db:setup      # apply migrations + seed default templates and follow-up sequences
+npm run doctor        # checks config, Postgres (migrated, seeded), Redis and the providers
 
 npm run dev           # terminal 1: API on http://localhost:3000
 npm run dev:worker    # terminal 2: background worker
 ```
+
+The API and the worker are independent processes: start, stop and scale them separately. Stop either with Ctrl+C (SIGINT) or SIGTERM: it finishes in-flight requests and jobs first, waiting at most `SHUTDOWN_TIMEOUT_MS`. To run the compiled build instead: `npm run build`, then `node --env-file=.env dist/server.js` and `node --env-file=.env dist/worker.js`. Under a process manager, start `node` directly like this (as the Docker image does) rather than through `npm run`: npm doesn't forward a signal sent only to itself, so the app would never see SIGTERM.
 
 Check it: `curl localhost:3000/health/ready` → `{"status":"ok","checks":{"redis":"ok","database":"ok"}}`
 
@@ -184,7 +226,7 @@ curl -X POST localhost:3000/webhooks/forms/website \
   -d '{
     "submissionId": "demo-1",
     "name": "Ana Souza",
-    "email": "ana@acme-demo.com",
+    "email": "ana@acme-demo.example",
     "phone": "+55 11 91234-5678",
     "company": "Acme",
     "consentEmail": true,
@@ -194,7 +236,7 @@ curl -X POST localhost:3000/webhooks/forms/website \
   }'
 ```
 
-In the worker terminal you'll see `lead scored` (score 100, tier `hot`), `first contact planned`, and a `dry-run message` with the rendered text. Send the same request again and the response says `"duplicate": true`.
+In the worker terminal you'll see `lead scored` (score 100, tier `hot`), `first contact planned`, and one `dry-run message` per message sent (the recipient masked). The rendered messages are in `var/dry-run.jsonl`. Send the same request again and the response says `"duplicate": true`.
 
 **2. Try other profiles.** Change the payload to see qualification at work:
 
@@ -210,7 +252,7 @@ In the worker terminal you'll see `lead scored` (score 100, tier `hot`), `first 
 curl -X POST localhost:3000/webhooks/replies/email \
   -H 'content-type: application/json' \
   -H 'x-webhook-secret: my-reply-secret' \
-  -d '{ "from": "Ana Souza <ana@acme-demo.com>", "text": "Sounds good, call me Thursday", "messageId": "<r1@mail>" }'
+  -d '{ "from": "Ana Souza <ana@acme-demo.example>", "text": "Sounds good, call me Thursday", "messageId": "<r1@mail>" }'
 ```
 
 Reply with `"text": "STOP"` instead to see the opt-out: consent is withdrawn and the address is suppressed.
@@ -254,13 +296,30 @@ A realistic end-to-end check: submit a hot lead with your email and phone → re
 ## Automated tests
 
 ```bash
-npm test          # unit tests: no database or network needed
-npm run test:db   # Postgres/Redis tests, incl. a full end-to-end run from form to CRM
-                  # (needs docker compose up, db:deploy and db:seed)
+npm test                  # unit tests: no database or network needed
+npm run test:integration  # Postgres/Redis tests (needs TEST_DATABASE_URL and TEST_REDIS_URL)
+npm run test:e2e          # full runs from form to CRM through the real API and worker
+npm run test:db           # integration + e2e
 npm run lint && npm run typecheck && npm run format:check
 ```
 
-CI (GitHub Actions) runs lint, typecheck and unit tests, then the DB suite against real Postgres/Redis service containers with a schema drift check, then builds both Docker images.
+Integration and E2E tests only run against a dedicated `*_test` database and a separate Redis database, which their setup migrates and seeds; see [docs/meridian/TESTING.md](docs/meridian/TESTING.md). CI (GitHub Actions) runs lint, typecheck and unit tests, then the integration and E2E suites against real Postgres/Redis service containers with a schema drift check, then builds both Docker images.
+
+### Troubleshooting
+
+| Symptom                                                                                      | Fix                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Worker exits with `PostgreSQL check failed … server not reachable` (or Redis `ECONNREFUSED`) | The service isn't running, or the URL's host/port is wrong. The message names the variable and the target. Run `npm run doctor`.                               |
+| `… database "leadflow" does not exist` / `password authentication failed`                    | Create the database or fix the credentials (see [NATIVE_SETUP.md](docs/meridian/NATIVE_SETUP.md#9-troubleshooting))                                            |
+| Worker exits with `refers to templates or sequences that don't match the database`           | `npm run db:seed` (or `npm run db:setup`)                                                                                                                      |
+| `pending migration(s)` / `relation … does not exist`                                         | `npm run db:setup`                                                                                                                                             |
+| `Invalid environment configuration: …`                                                       | The named variable is missing or malformed; see [ENVIRONMENT.md](docs/meridian/ENVIRONMENT.md). `npm start` doesn't load `.env`; use `node --env-file=.env …`. |
+| `Must be dry-run when OFFLINE_MODE=true`                                                     | Set `OFFLINE_MODE=false` to use a real provider                                                                                                                |
+| `Refusing to run integration/E2E tests`                                                      | Set `TEST_DATABASE_URL` (name ending in `_test`) and `TEST_REDIS_URL` (another Redis database); see [TESTING.md](docs/meridian/TESTING.md)                     |
+| `/health/ready` returns 503                                                                  | Postgres or Redis is down; the response says which                                                                                                             |
+| A WhatsApp message is "delayed"                                                              | Quiet hours (21:00–08:00 in the lead's timezone; `config/contact.json`)                                                                                        |
+| `EADDRINUSE`                                                                                 | Another program uses `PORT`; change it in `.env`                                                                                                               |
+| BullMQ prints `Eviction policy is … It should be "noeviction"`                               | Set `maxmemory-policy noeviction` in Redis                                                                                                                     |
 
 ---
 
@@ -279,6 +338,8 @@ See [`docs/deploy.md`](docs/deploy.md) for the full runbook: environment, stagin
 
 ```
 src/
+  server.ts · worker.ts  entry points (API, worker)
+  api.ts · pipeline.ts   wiring for the API and the worker
   capture/        form adapters, normalization, dedupe
   qualification/  JSON rule engine and scoring job
   contact/        first-contact planning, sending, quiet hours, message adapters
@@ -287,11 +348,30 @@ src/
   crm/            HubSpot sync, activities, rate limiting
   admin/          admin API service, metrics, alerts
   privacy/        consent ledger, suppression, erasure
+  dryRun/         simulated providers: failures, recording, offline guard
   routes/         HTTP routes
 config/           scoring.json · contact.json · crm.json
-prisma/           schema, migrations, seed
-test/             unit tests · test/db for Postgres/Redis and end-to-end
+prisma/           schema, migrations, default templates/sequences, seed
+scripts/          doctor.ts · crm-requeue.ts
+test/             unit · db/ integration · e2e/ end-to-end · setup/ test-database guard
+docs/             deploy.md · next-steps.md · meridian/ (below)
 ```
+
+## Documentation
+
+| Document                                                             | Contents                                                                |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| [ARCHITECTURE.md](docs/meridian/ARCHITECTURE.md)                     | Processes, pipeline stages, data model, reliability model, integrations |
+| [ENVIRONMENT.md](docs/meridian/ENVIRONMENT.md)                       | Requirements and every setting                                          |
+| [NATIVE_SETUP.md](docs/meridian/NATIVE_SETUP.md)                     | Running without Docker, with troubleshooting                            |
+| [DRY_RUN_MODE.md](docs/meridian/DRY_RUN_MODE.md)                     | Offline mode, simulated providers, recordings                           |
+| [TESTING.md](docs/meridian/TESTING.md)                               | Test categories, test databases, adding tests                           |
+| [END_TO_END_VALIDATION.md](docs/meridian/END_TO_END_VALIDATION.md)   | What the system was shown to do, with results                           |
+| [SECURITY_AUDIT.md](docs/meridian/SECURITY_AUDIT.md)                 | Security and data-safety findings and fixes                             |
+| [MILESTONES.md](docs/meridian/MILESTONES.md)                         | What's done and what's planned                                          |
+| [FINAL_READINESS_REPORT.md](docs/meridian/FINAL_READINESS_REPORT.md) | Final compatibility audit: Node 22, native services, offline            |
+| [PROJECT_PROPOSAL.md](docs/meridian/PROJECT_PROPOSAL.md)             | What LeadFlow is and the next milestones                                |
+| [deploy.md](docs/deploy.md) · [next-steps.md](docs/next-steps.md)    | Deployment runbook · detailed roadmap                                   |
 
 ## License
 

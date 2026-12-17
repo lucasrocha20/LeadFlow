@@ -38,6 +38,7 @@ import {
   type LeadQualifiedJob,
   type SendMessageJob,
 } from './queue.js';
+import { connectionErrorLogger } from './startup.js';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -73,7 +74,10 @@ export interface PipelineDeps {
 export function startPipeline(deps: PipelineDeps) {
   const { config, db, log, rules, contactConfig, crmConfig, prefix } = deps;
   const sequences = followUpSequences(contactConfig);
-  const onRedisError = (err: Error) => log.warn({ err }, 'redis connection error');
+  // One log line per outage (plus a periodic count), not one per queue per reconnect attempt.
+  const redisErrors = connectionErrorLogger(log, 'redis connection error');
+  const onRedisError = (err: Error) => redisErrors.onError(err);
+  const recoveries: (() => void)[] = [redisErrors.onReady];
   const queue = createJobQueue(deps.redis, onRedisError, { prefix });
   const monitor = createQueueMonitor(deps.redis, onRedisError, { prefix });
 
@@ -115,7 +119,11 @@ export function startPipeline(deps: PipelineDeps) {
     worker.on('failed', (job, err) => {
       log.error({ err, queue: name, jobId: job?.id, attempts: job?.attemptsMade }, 'job failed');
     });
-    worker.on('error', (err) => log.error({ err, queue: name }, 'worker error'));
+    const workerErrors = connectionErrorLogger(log.child({ queue: name }), 'worker error', {
+      level: 'error',
+    });
+    worker.on('error', (err) => workerErrors.onError(err));
+    recoveries.push(workerErrors.onReady);
     return worker;
   }
 
@@ -191,6 +199,10 @@ export function startPipeline(deps: PipelineDeps) {
     1,
   );
   workers.push(crmWorker);
+
+  const onReady = () => recoveries.forEach((recovered) => recovered());
+  deps.redis.on('ready', onReady);
+  deps.workerConnection.on('ready', onReady);
 
   const intervals = deps.intervals ?? {
     reconcileMs: 10 * MINUTE,
@@ -307,6 +319,8 @@ export function startPipeline(deps: PipelineDeps) {
     runRetention,
     async close() {
       for (const timer of timers) clearInterval(timer);
+      deps.redis.off('ready', onReady);
+      deps.workerConnection.off('ready', onReady);
       await Promise.all(workers.map((w) => w.close()));
       await queue.close();
       await monitor.close();

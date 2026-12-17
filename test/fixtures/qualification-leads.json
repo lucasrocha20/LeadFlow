@@ -3,7 +3,7 @@
     "name": "enterprise buyer on a free email",
     "expectedTier": "hot",
     "lead": {
-      "email": "carla.mendes@gmail.com",
+      "email": "lead-fixture-01@gmail.com",
       "phone": "+5531991234567",
       "company": "Mendes Engenharia",
       "fields": { "budget": 50000, "company_size": "1000+" }
@@ -13,7 +13,7 @@
     "name": "business email with a mid budget",
     "expectedTier": "warm",
     "lead": {
-      "email": "rafael@lojadorafa.com.br",
+      "email": "lead-fixture-02@lojadorafa.example",
       "fields": { "budget": "7000" }
     }
   },
@@ -22,7 +22,7 @@
     "expectedTier": "cold",
     "lead": {
       "source": "website",
-      "email": "loja.bela@hotmail.com",
+      "email": "lead-fixture-03@hotmail.com",
       "phone": "+5521998765432",
       "company": "Loja Bela"
     }
@@ -30,26 +30,26 @@
   {
     "name": "just an email",
     "expectedTier": "cold",
-    "lead": { "email": "someone@yahoo.com.br" }
+    "lead": { "email": "lead-fixture-04@yahoo.com.br" }
   },
   {
     "name": "spam in the message",
     "expectedTier": "disqualified",
     "lead": {
-      "email": "marketing@growthhacks.io",
+      "email": "lead-fixture-05@growthhacks.example",
       "fields": { "message": "We offer cheap backlinks and guest post packages" }
     }
   },
   {
     "name": "disposable email address",
     "expectedTier": "disqualified",
-    "lead": { "email": "qwerty@mailinator.com", "phone": "+5511987654321" }
+    "lead": { "email": "lead-fixture-06@mailinator.com", "phone": "+5511987654321" }
   },
   {
     "name": "great fit but no consent",
     "expectedTier": "disqualified",
     "lead": {
-      "email": "ceo@bigcorp.com",
+      "email": "lead-fixture-07@bigcorp.example",
       "phone": "+5511987654321",
       "company": "BigCorp",
       "fields": { "budget": 100000, "company_size": "1000+" },

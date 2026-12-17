@@ -28,8 +28,8 @@ describe('buildFacts', () => {
       emailDomain: 'gmail.com',
       emailType: 'free',
     });
-    expect(buildFacts(lead({ email: 'ana@acme.com' }), rules)).toMatchObject({
-      emailDomain: 'acme.com',
+    expect(buildFacts(lead({ email: 'ana@acme.example' }), rules)).toMatchObject({
+      emailDomain: 'acme.example',
       emailType: 'business',
     });
     expect(buildFacts(lead({ email: null }), rules)).toMatchObject({
@@ -161,7 +161,7 @@ describe('default rules (config/scoring.json)', () => {
   };
 
   const cases: Record<string, [Partial<ScorableLead>, Partial<ScorableLead>]> = {
-    'business-email': [{ email: 'ana@acme.com.br' }, { email: 'ana@hotmail.com' }],
+    'business-email': [{ email: 'ana@acme.example' }, { email: 'ana@hotmail.com' }],
     'valid-phone': [{ phone: '+5511987654321' }, { phone: null }],
     'has-company': [{ company: 'Acme' }, { company: null }],
     'budget-high': [{ fields: { budget: 10000 } }, { fields: { budget: 9999 } }],
@@ -180,7 +180,7 @@ describe('default rules (config/scoring.json)', () => {
       { consentEmail: false, consentMessaging: false },
       { consentEmail: false, consentMessaging: true },
     ],
-    'blocked-domain': [{ email: 'x@mailinator.com' }, { email: 'x@acme.com' }],
+    'blocked-domain': [{ email: 'x@mailinator.com' }, { email: 'x@acme.example' }],
     'spam-content': [
       { fields: { message: 'Best SEO services and backlinks' } },
       { fields: { message: 'We need a CRM integration' } },

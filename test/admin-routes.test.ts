@@ -288,11 +288,11 @@ describe('privacy requests', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/admin/api/privacy/export',
-      payload: { email: 'Ana@Acme.com' },
+      payload: { email: 'Ana@Acme.EXAMPLE' },
       headers: bearer,
     });
     expect(res.statusCode).toBe(200);
-    expect(service.exportSubject).toHaveBeenCalledWith({ email: 'Ana@Acme.com' });
+    expect(service.exportSubject).toHaveBeenCalledWith({ email: 'Ana@Acme.EXAMPLE' });
 
     const empty = await app.inject({
       method: 'POST',
@@ -309,7 +309,7 @@ describe('privacy requests', () => {
     const unconfirmed = await app.inject({
       method: 'POST',
       url: '/admin/api/privacy/erase',
-      payload: { email: 'ana@acme.com' },
+      payload: { email: 'ana@acme.example' },
       headers: bearer,
     });
     expect(unconfirmed.statusCode).toBe(400);
@@ -318,12 +318,12 @@ describe('privacy requests', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/admin/api/privacy/erase',
-      payload: { email: 'ana@acme.com', confirm: true },
+      payload: { email: 'ana@acme.example', confirm: true },
       headers: bearer,
     });
     expect(res.json()).toEqual(erased);
     expect(service.eraseSubject).toHaveBeenCalledWith({
-      subject: { email: 'ana@acme.com', phone: undefined },
+      subject: { email: 'ana@acme.example', phone: undefined },
       leadIds: undefined,
       deleteFromCrm: false,
     });

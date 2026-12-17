@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { redactUrl } from '../logger.js';
 
 // Hashing first gives equal-length buffers, so the comparison doesn't leak the token's length.
 const digest = (value: string) => createHash('sha256').update(value).digest();
@@ -30,7 +31,7 @@ export function adminAuth(token: string) {
   return async function checkAdminToken(request: FastifyRequest, reply: FastifyReply) {
     const presented = presentedToken(request.headers.authorization);
     if (presented && timingSafeEqual(digest(presented), expected)) return;
-    request.log.warn({ url: request.url }, 'admin request rejected');
+    request.log.warn({ url: redactUrl(request.url) }, 'admin request rejected');
     return reply
       .code(401)
       .header('www-authenticate', 'Basic realm="LeadFlow admin", charset="UTF-8"')

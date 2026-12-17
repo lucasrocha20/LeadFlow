@@ -1,5 +1,6 @@
-// Runs against the real Postgres (and Redis for the end-to-end case): `npm run test:db`.
-// Skipped when DATABASE_URL is not set, e.g. in CI.
+// Runs against the real Postgres (and Redis for the end-to-end case): `npm run test:integration`.
+// The global setup guarantees a migrated, seeded *_test database and a separate Redis
+// database, or refuses to run (docs/meridian/TESTING.md).
 import { randomUUID } from 'node:crypto';
 import { Queue, QueueEvents, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -15,6 +16,7 @@ import {
   createJobQueue,
   type LeadCapturedJob,
 } from '../../src/queue.js';
+import { deleteKeys, testPrefix } from './support.js';
 import { fakeQueue } from '../helpers.js';
 
 const databaseUrl = process.env['DATABASE_URL'];
@@ -176,15 +178,17 @@ describe.skipIf(!databaseUrl)('qualifyLead (database)', () => {
   describe.skipIf(!redisUrl)('end to end with Redis', () => {
     it('a captured lead is scored by the worker and handed to lead.qualified', async () => {
       const redis = new Redis(redisUrl!, { maxRetriesPerRequest: null });
-      const queue = createJobQueue(redis);
-      const qualified = new Queue(LEAD_QUALIFIED, { connection: redis });
-      const captured = new Queue(LEAD_CAPTURED, { connection: redis });
+      const prefix = testPrefix('qualify');
+      const queue = createJobQueue(redis, undefined, { prefix });
+      const qualified = new Queue(LEAD_QUALIFIED, { connection: redis, prefix });
+      const captured = new Queue(LEAD_CAPTURED, { connection: redis, prefix });
       const eventsConnection = redis.duplicate();
       const workerConnection = redis.duplicate();
-      const events = new QueueEvents(LEAD_CAPTURED, { connection: eventsConnection });
+      const events = new QueueEvents(LEAD_CAPTURED, { connection: eventsConnection, prefix });
       const qualify = createQualifyLead(db, queue, loadScoringRules('config/scoring.json'));
       const worker = new Worker<LeadCapturedJob>(LEAD_CAPTURED, (job) => qualify(job.data), {
         connection: workerConnection,
+        prefix,
       });
 
       try {
@@ -194,7 +198,7 @@ describe.skipIf(!databaseUrl)('qualifyLead (database)', () => {
           queue,
         )({
           source: 'website',
-          input: leadInput({ email: `ceo-${randomUUID()}@bigcorp.com`, company: 'BigCorp' }),
+          input: leadInput({ email: `ceo-${randomUUID()}@bigcorp.example`, company: 'BigCorp' }),
           rawPayload: {},
         });
         leadIds.add(leadId);
@@ -217,6 +221,7 @@ describe.skipIf(!databaseUrl)('qualifyLead (database)', () => {
         await captured.close();
         await qualified.close();
         await queue.close();
+        await deleteKeys(redis, prefix);
         [redis, eventsConnection, workerConnection].forEach((c) => c.disconnect());
       }
     });

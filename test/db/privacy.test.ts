@@ -1,4 +1,5 @@
-// Runs against the real Postgres: `npm run test:db`. Skipped when DATABASE_URL is not set.
+// Runs against the real Postgres: `npm run test:integration`. The global setup guarantees a
+// migrated, seeded *_test database, or refuses to run (docs/meridian/TESTING.md).
 import { randomInt, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createCaptureLead } from '../../src/capture/captureLead.js';

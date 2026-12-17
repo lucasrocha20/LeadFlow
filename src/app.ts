@@ -1,5 +1,6 @@
+import { STATUS_CODES } from 'node:http';
 import rateLimit from '@fastify/rate-limit';
-import Fastify from 'fastify';
+import Fastify, { type FastifyError } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { CaptureLead } from './capture/captureLead.js';
 import type { FormAdapter } from './capture/types.js';
@@ -43,6 +44,40 @@ export async function buildApp(deps: AppDeps) {
   const app = Fastify({
     logger: loggerOptions(deps.config),
     trustProxy: trustProxy(deps.config.TRUST_PROXY),
+  });
+
+  // Baseline headers on every response. The API serves JSON to other servers, plus two small
+  // HTML surfaces (unsubscribe pages, Bull Board): never frame them (clickjacking a one-click
+  // unsubscribe), never sniff content types, and never leak a tokenized URL as a Referer.
+  // Routes with stricter needs (the unsubscribe page's CSP) set their own; those are kept.
+  const baselineHeaders = {
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'content-security-policy': "frame-ancestors 'none'",
+    'referrer-policy': 'no-referrer',
+  };
+  app.addHook('onSend', async (_request, reply) => {
+    for (const [name, value] of Object.entries(baselineHeaders)) {
+      if (!reply.hasHeader(name)) reply.header(name, value);
+    }
+  });
+
+  // Server errors are logged in full but answered generically: their messages can carry
+  // database details or personal data, and webhook callers are third parties.
+  app.setErrorHandler((err: FastifyError, request, reply) => {
+    const status = err.statusCode && err.statusCode >= 400 ? err.statusCode : 500;
+    if (status >= 500) {
+      request.log.error({ err }, 'request failed');
+      return reply.code(status).send({ error: 'internal_error', requestId: request.id });
+    }
+    // Client errors (malformed JSON, body too large, rate limited…) describe the request, not
+    // the server: answered in Fastify's usual shape.
+    return reply.code(status).send({
+      statusCode: status,
+      ...(err.code && { code: err.code }),
+      error: STATUS_CODES[status] ?? 'Error',
+      message: err.message,
+    });
   });
 
   if (deps.rateLimit && deps.rateLimit.perMinute > 0) {

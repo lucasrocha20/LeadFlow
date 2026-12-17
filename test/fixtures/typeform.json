@@ -32,7 +32,7 @@
       },
       {
         "type": "email",
-        "email": " Maria.Silva@Acme.COM ",
+        "email": " Maria.Silva@Acme.EXAMPLE ",
         "field": { "id": "f2", "type": "email", "ref": "work_email" }
       },
       {

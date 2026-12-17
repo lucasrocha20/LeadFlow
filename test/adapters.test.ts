@@ -33,7 +33,7 @@ describe('typeformAdapter', () => {
       externalId: 'a3a12ec67a1365927098a606107fac15',
       firstName: 'Maria',
       lastName: 'da Silva',
-      email: 'maria.silva@acme.com',
+      email: 'maria.silva@acme.example',
       phone: '+5511987654321',
       company: 'Acme Ltda',
       timezone: null,

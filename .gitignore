@@ -144,3 +144,6 @@ vite.config.ts.timestamp-*
 
 # Prisma generated client
 src/generated/
+
+# Dry-run records (DRY_RUN_RECORD_PATH) and other local runtime output
+var/

@@ -20,7 +20,7 @@ function requests(fetchMock: ReturnType<typeof fakeFetch>) {
 }
 
 const contact = {
-  email: 'ana@acme.com',
+  email: 'ana@acme.example',
   phone: '+5511987654321',
   firstName: 'Ana',
   lastName: null,
@@ -41,9 +41,9 @@ describe('hubspotAdapter', () => {
           inputs: [
             {
               idProperty: 'email',
-              id: 'ana@acme.com',
+              id: 'ana@acme.example',
               properties: {
-                email: 'ana@acme.com',
+                email: 'ana@acme.example',
                 phone: '+5511987654321',
                 firstname: 'Ana',
                 company: 'Acme',

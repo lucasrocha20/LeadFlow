@@ -58,7 +58,7 @@ describe('POST /webhooks/forms/:provider', () => {
     expect(capture).toHaveBeenCalledOnce();
     const [{ source, input, rawPayload }] = capture.mock.calls[0]!;
     expect(source).toBe('typeform');
-    expect(input.email).toBe('maria.silva@acme.com');
+    expect(input.email).toBe('maria.silva@acme.example');
     expect(rawPayload).toEqual(JSON.parse(typeformBody));
   });
 

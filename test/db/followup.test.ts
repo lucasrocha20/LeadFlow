@@ -1,5 +1,6 @@
-// Runs against the real Postgres (and Redis for the end-to-end cases): `npm run test:db`.
-// Skipped when DATABASE_URL is not set, e.g. in CI.
+// Runs against the real Postgres (and Redis for the end-to-end cases): `npm run test:integration`.
+// The global setup guarantees a migrated, seeded *_test database and a separate Redis
+// database, or refuses to run (docs/meridian/TESTING.md).
 import { randomUUID } from 'node:crypto';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -24,6 +25,7 @@ import {
   type FollowUpStepJob,
   type SendMessageJob,
 } from '../../src/queue.js';
+import { deleteKeys, testPrefix } from './support.js';
 import { fakeQueue, testAppDeps } from '../helpers.js';
 
 const databaseUrl = process.env['DATABASE_URL'];
@@ -629,7 +631,8 @@ describe.skipIf(!databaseUrl)('follow-up (database)', () => {
   describe.skipIf(!redisUrl)('end to end with Redis', () => {
     it('runs a whole sequence through BullMQ, and a WhatsApp reply stops another', async () => {
       const redis = new Redis(redisUrl!, { maxRetriesPerRequest: null });
-      const queue = createJobQueue(redis);
+      const prefix = testPrefix('followup');
+      const queue = createJobQueue(redis, undefined, { prefix });
       const workerConnection = redis.duplicate();
       const adapters = { email: fakeAdapter(), whatsapp: fakeAdapter() };
       const send = createSendMessage({ db, adapters, queue, followUpSequences: sequences });
@@ -641,9 +644,11 @@ describe.skipIf(!databaseUrl)('follow-up (database)', () => {
       const workers = [
         new Worker<SendMessageJob>(SEND_MESSAGE, (job) => runSendMessageJob(send, job), {
           connection: workerConnection,
+          prefix,
         }),
         new Worker<FollowUpStepJob>(FOLLOW_UP_STEP, (job) => runStep(job.data), {
           connection: workerConnection,
+          prefix,
         }),
       ];
       const app = await buildApp(
@@ -742,6 +747,7 @@ describe.skipIf(!databaseUrl)('follow-up (database)', () => {
         await app.close();
         await Promise.all(workers.map((w) => w.close()));
         await queue.close();
+        await deleteKeys(redis, prefix);
         redis.disconnect();
         workerConnection.disconnect();
       }
