@@ -89,7 +89,7 @@ The LLM pass and "multiple AI providers" are marked **OUT OF SCOPE FOR MERIDIAN*
 
 No history was rewritten and nothing was pushed. Left untracked and unchanged, apart from the status marks in the brief: your briefs `.claude/AUDIT_FOR_MERIDIAN.md`, `.claude/NEW_AUDIT_FOR_MERIDIAN.md` and `.claude/FIX_MERIDIAN.md`.
 
-**Archive.** `/home/lucas/projects/leadflow-meridian.zip`, created with `git archive --format=zip HEAD` at the commit that adds this report, outside the repository.
+**Archive.** `leadflow-meridian.zip`, in the directory that contains the repository,, created with `git archive --format=zip HEAD` at the commit that adds this report, outside the repository.
 
 - **What it contains:** exactly the tracked files at that commit: sources, the committed Prisma client, the lockfile, migrations, config, docs and tests.
 - **What it leaves out:** `.env`, `node_modules`, `dist`, keys, logs, databases and the untracked briefs.
