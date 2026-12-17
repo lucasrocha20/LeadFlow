@@ -20,7 +20,7 @@ Both processes stop gracefully on `SIGTERM`: in-flight requests and jobs finish 
 - **PostgreSQL** 14 or newer. Turn on automated backups with point-in-time recovery. The database is the source of truth: leads, the event log, follow-up schedules, consent records and the suppression list all live there.
 - **Redis** 6.2 or newer, for BullMQ queues, rate-limit counters and alert state. It needs two settings:
   - `maxmemory-policy noeviction`. BullMQ breaks if Redis evicts its keys, so use a dedicated instance or database.
-  - Persistence (AOF). Follow-up steps and CRM syncs rebuild themselves from Postgres after Redis data loss, but leads captured and not yet scored or contacted at that moment would sit idle until their next event. See [Known limitations](#known-limitations).
+  - Persistence (AOF). After Redis data loss, follow-up steps, CRM syncs and stranded leads (captured but not scored, qualified but not contacted) are rebuilt from Postgres by the worker, at startup and every 10 minutes.
 
 ## Configuration
 
@@ -102,5 +102,4 @@ Roll back by redeploying the previous image. Migrations only move forward, so a 
 
 ## Known limitations
 
-- **Redis data loss** strands leads captured but not yet scored or contacted at that moment. Their jobs are gone, and only follow-ups and CRM syncs are rebuilt from Postgres. Find them with `GET /admin/api/leads?status=new` or `?status=qualified`, since a lead waiting longer than a few minutes is stuck. Requeueing them still has to be done by hand.
 - **Queued follow-up messages** that are waiting out quiet hours are dropped if their enrollment is paused. They are not delayed.

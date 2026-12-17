@@ -73,7 +73,7 @@ Lead status moves through `new → qualified → contacted → engaged | unrespo
 
 Adapters classify failures: `PermanentSendError` and `CrmPermanentError` skip the remaining attempts, and `CrmRateLimitError` pauses the CRM queue instead of failing. A message that fails for good is recorded as `message_failed`. A CRM sync that fails for good is dead-lettered (`crm.sync.dead` plus `crmSyncFailedAt`), and `npm run crm:requeue` sends it again.
 
-**Schedules survive Redis.** Postgres holds the follow-up schedule (`Enrollment.nextRunAt`), and the CRM backlog is whatever is past each lead's cursor. The reconcile task (every 10 minutes and at startup) and the CRM sweep rebuild those jobs. Deterministic job ids make that safe.
+\1 Leads stranded _before_ follow-up (captured but never scored, qualified but never contacted, older than 10 minutes) are found in PostgreSQL by `src/reconcileLeads.ts` and re-enqueued under their original job ids, at startup and every 10 minutes (`test/e2e/reconciliation.test.ts`).
 
 **Worker crashes.** A job interrupted by a crash keeps its BullMQ lock until it expires. Another worker's stalled-job check then hands it back (about 60 s with the default 30 s lock and check interval, as measured). On SIGTERM, workers finish in-flight jobs before exiting, bounded by `SHUTDOWN_TIMEOUT_MS`.
 
@@ -81,7 +81,7 @@ Adapters classify failures: `PermanentSendError` and `CrmPermanentError` skip th
 
 - **At-least-once provider delivery:** a failure after a provider accepted a message, but before the event is written, makes the retry call the provider again (§2.2).
 - **The same window for CRM notes** (§2.5).
-- **`lead.captured` and `lead.qualified` jobs lost together with Redis** are not rebuilt (§2.1).
+- ~~`lead.captured` and `lead.qualified` jobs lost together with Redis are not rebuilt~~: fixed. `src/reconcileLeads.ts` re-enqueues stranded leads at startup and every 10 minutes (see "Schedules survive Redis").
 
 ## Integrations
 

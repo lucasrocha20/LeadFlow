@@ -27,7 +27,7 @@ The software is ready for a pilot. What's missing is decisions and infrastructur
 
 These are the limits already recorded in the plan and the runbook. None blocks a small pilot, but each will cause a support ticket as volume grows.
 
-### 2.1 Recover leads stranded by Redis data loss (M)
+### 2.1 Recover leads stranded by Redis data loss (M) — ✅ done (`src/reconcileLeads.ts`; alert still open)
 
 `reconcileEnrollments` rebuilds follow-ups and `crmSweep` rebuilds CRM syncs, but `lead.captured` and `lead.qualified` jobs have no Postgres-backed recovery. After Redis loses data, leads stuck in `new` or `qualified` wait forever (`docs/deploy.md`, _Known limitations_).
 

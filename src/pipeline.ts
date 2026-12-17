@@ -22,6 +22,7 @@ import { createRunFollowUpStep } from './followup/runStep.js';
 import { unsubscribeUrl } from './inbound/unsubscribe.js';
 import { eraseLeads, findExpiredLeads } from './privacy/erasure.js';
 import { createQualifyLead } from './qualification/qualifyLead.js';
+import { reconcileStuckLeads } from './reconcileLeads.js';
 import type { ScoringRules } from './qualification/rules.js';
 import {
   CRM_SYNC,
@@ -60,6 +61,8 @@ export interface PipelineDeps {
   /** Defaults to the providers selected in `config`. */
   messageAdapters?: MessageAdapters;
   crm?: CrmAdapter;
+  /** How old work must be before it counts as stranded (default 10 min; tests use 0). */
+  stuckAfterMs?: number;
   /** Clock for the CRM sweep and sync (tests move it past the sync lag). */
   crmNow?: () => Date;
   /** Periodic tasks; set `false` to only run them by hand (tests). */
@@ -225,6 +228,21 @@ export function startPipeline(deps: PipelineDeps) {
     }
   }
 
+  // Leads stranded before follow-up (captured but never scored, qualified but never planned),
+  // e.g. after Redis lost their jobs: re-enqueued under their original job ids (idempotent).
+  async function reconcileLeads() {
+    try {
+      const result = await reconcileStuckLeads(db, queue, { stuckAfterMs: deps.stuckAfterMs });
+      if (result.captured + result.qualified > 0) {
+        log.warn(result, 'stranded leads re-enqueued');
+      }
+      return result;
+    } catch (err) {
+      log.error({ err }, 'stranded-lead reconcile failed');
+      return { captured: 0, qualified: 0 };
+    }
+  }
+
   // CRM sync is pull-based: find leads with events not pushed yet and queue one job per lead.
   async function crmSweep() {
     try {
@@ -284,11 +302,13 @@ export function startPipeline(deps: PipelineDeps) {
   const timers: NodeJS.Timeout[] = [];
   if (intervals) {
     void reconcile();
+    void reconcileLeads();
     void crmSweep();
     void checkAlerts();
     void runRetention();
     timers.push(
       setInterval(() => void reconcile(), intervals.reconcileMs),
+      setInterval(() => void reconcileLeads(), intervals.reconcileMs),
       setInterval(() => void crmSweep(), intervals.crmSweepMs),
       setInterval(() => void checkAlerts(), intervals.alertsMs),
       setInterval(() => void runRetention(), intervals.retentionMs),
@@ -314,6 +334,7 @@ export function startPipeline(deps: PipelineDeps) {
     queue,
     monitor,
     reconcile,
+    reconcileLeads,
     crmSweep,
     checkAlerts,
     runRetention,

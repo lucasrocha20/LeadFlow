@@ -71,6 +71,8 @@ export interface SystemOptions {
   pipeline?: boolean;
   /** Shares the queues of another system (several workers on the same queues). */
   prefix?: string;
+  /** Passed to startPipeline: how old work must be to count as stranded. */
+  stuckAfterMs?: number;
 }
 
 /** Owns the connections and the cleanup shared by the systems a test file starts. */
@@ -123,6 +125,7 @@ export function e2eContext() {
     env = {},
     pipeline: withPipeline = true,
     prefix,
+    stuckAfterMs,
   }: SystemOptions = {}) {
     const ownPrefix = prefix ?? testPrefix('e2e');
     prefixes.add(ownPrefix);
@@ -165,6 +168,7 @@ export function e2eContext() {
           prefix: ownPrefix,
           crmNow: () => new Date(Date.now() + SYNC_LAG_MS + 1_000),
           intervals: false,
+          stuckAfterMs,
         })
       : undefined;
 
