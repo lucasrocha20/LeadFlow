@@ -4,15 +4,15 @@ What LeadFlow needs to run, and every setting it reads. `src/config.ts` is the s
 
 ## Runtime requirements
 
-| Component            | Version                                                               | Notes                                                                                                               |
-| -------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Linux, macOS or WSL2 | any recent                                                            | Developed and validated on Linux (WSL2)                                                                             |
-| Node.js              | 22 (CI, Docker image; full suite verified on 22.24.0); also run on 24 | `engines` says ≥ 20, but the npm scripts use `--env-file-if-exists`, which needs Node 22.9 or later. Use 22.        |
-| npm                  | the version bundled with Node                                         | Dependencies come from `package-lock.json` (`npm ci`)                                                               |
-| PostgreSQL           | tested with 17 (CI, Compose) and 18.7 (native)                        | Native or Docker; reached only through `DATABASE_URL`. Older versions are untested.                                 |
-| Redis                | tested with 7 (CI, Compose) and 8.0.5 (native)                        | Native or Docker; reached only through `REDIS_URL`. Use `maxmemory-policy noeviction`. Older versions are untested. |
-| Docker               | optional                                                              | Only for `docker-compose.yml` (local services) and the deployment images                                            |
-| Internet access      | optional                                                              | Needed only for `npm ci` and for real providers. Everything else works offline (`OFFLINE_MODE=true`).               |
+| Component            | Version                                                               | Notes                                                                                                                                                                                                                                 |
+| -------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linux, macOS or WSL2 | any recent                                                            | Developed and validated on Linux (WSL2)                                                                                                                                                                                               |
+| Node.js              | 22 (CI, Docker image; full suite verified on 22.24.0); also run on 24 | `engines` says ≥ 20, but the npm scripts use `--env-file-if-exists`, which needs Node 22.9 or later. Use 22.                                                                                                                          |
+| npm                  | the version bundled with Node                                         | Dependencies come from `package-lock.json` (`npm ci`)                                                                                                                                                                                 |
+| PostgreSQL           | tested with 17 (CI, Compose) and 18.7 (native)                        | Native or Docker; reached only through `DATABASE_URL`. Older versions are untested.                                                                                                                                                   |
+| Redis                | tested with 7 (CI, Compose) and 8.0.5 (native)                        | Native or Docker; reached only through `REDIS_URL`. Use `maxmemory-policy noeviction`. Older versions are untested.                                                                                                                   |
+| Docker               | optional                                                              | Only for `docker-compose.yml` (local services) and the deployment images                                                                                                                                                              |
+| Internet access      | optional                                                              | Needed only for `npm ci` (an npm mirror or the local npm cache is enough) and for real providers. Prisma's binary host is not needed ([OFFLINE_INSTALL.md](OFFLINE_INSTALL.md)). Everything else works offline (`OFFLINE_MODE=true`). |
 
 No GPU, no browser and no Python are needed. Setup without Docker is in [NATIVE_SETUP.md](NATIVE_SETUP.md).
 
@@ -120,11 +120,12 @@ Details in [DRY_RUN_MODE.md](DRY_RUN_MODE.md).
 
 ### Read by tooling, not by the application
 
-| Variable                              | Read by                        | Description                                             |
-| ------------------------------------- | ------------------------------ | ------------------------------------------------------- |
-| `TEST_DATABASE_URL`, `TEST_REDIS_URL` | the integration/E2E test setup | Dedicated test targets; see [TESTING.md](TESTING.md)    |
-| `POSTGRES_PORT`, `REDIS_PORT`         | `docker-compose.yml`           | Host ports for the Compose services                     |
-| `CHECKPOINT_DISABLE`                  | Prisma CLI                     | `1` skips Prisma's online update check (useful offline) |
+| Variable                                               | Read by                        | Description                                                                                                                                                          |
+| ------------------------------------------------------ | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TEST_DATABASE_URL`, `TEST_REDIS_URL`                  | the integration/E2E test setup | Dedicated test targets; see [TESTING.md](TESTING.md)                                                                                                                 |
+| `POSTGRES_PORT`, `REDIS_PORT`                          | `docker-compose.yml`           | Host ports for the Compose services                                                                                                                                  |
+| \1                                                     |
+| `PRISMA_ENGINES_MIRROR`, `PRISMA_SCHEMA_ENGINE_BINARY` | Prisma CLI                     | Optional: where the CLI gets its schema engine, for the authoring commands that need it (`db:migrate`, `migrate diff`). Not needed to install, migrate, run or test. |
 
 ### Reserved, not implemented
 

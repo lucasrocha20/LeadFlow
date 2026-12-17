@@ -26,15 +26,16 @@
     "test:db": "node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project integration --project e2e",
     "test:all": "node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run",
     "test:watch": "vitest --project unit",
-    "db:generate": "prisma generate",
+    "db:generate": "node scripts/prisma-generate.mjs",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "prisma db seed",
-    "db:setup": "prisma migrate deploy && prisma db seed",
+    "db:migrate:apply": "tsx --env-file-if-exists=.env scripts/migrate.ts",
+    "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
+    "db:setup": "npm run db:migrate:apply && npm run db:seed",
     "crm:requeue": "tsx --env-file-if-exists=.env scripts/crm-requeue.ts",
     "doctor": "tsx --env-file-if-exists=.env scripts/doctor.ts",
     "db:studio": "prisma studio",
-    "postinstall": "prisma generate"
+    "postinstall": "node scripts/prisma-generate.mjs"
   },
   "repository": {
     "type": "git",

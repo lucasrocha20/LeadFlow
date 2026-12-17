@@ -142,8 +142,9 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
 
-# Prisma generated client
-src/generated/
+# Prisma generated client: committed on purpose (platform-independent TypeScript), so the
+# project installs where `prisma generate` can't download its engine. See
+# docs/meridian/OFFLINE_INSTALL.md and scripts/prisma-generate.mjs.
 
 # Dry-run records (DRY_RUN_RECORD_PATH) and other local runtime output
 var/

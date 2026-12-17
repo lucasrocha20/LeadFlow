@@ -5,10 +5,10 @@
 //   3. applies the migrations and seeds the default templates/sequences, so the tests never
 //      depend on whatever state a development database happens to be in.
 // Each test file still creates and deletes its own rows and Redis keys.
-import { execFileSync } from 'node:child_process';
 import { Redis } from 'ioredis';
 import { seedDefaults } from '../../prisma/defaults.js';
 import { createDb } from '../../src/db.js';
+import { MigrationError, applyMigrations } from '../../src/migrations.js';
 import { checkPostgres, checkRedis } from '../../src/startup.js';
 import { resolveTestTargets } from './guard.js';
 
@@ -30,15 +30,14 @@ export default async function setup() {
       throw new Error(`Test services are not ready:\n\n${failures.join('\n\n')}`);
     }
 
-    // Safe to run unattended: the guard above only lets a *_test database through.
+    // Safe to run unattended: the guard above only lets a *_test database through. Uses the
+    // engine-free runner (src/migrations.ts), so tests also run where Prisma's schema engine
+    // can't be downloaded; it is interchangeable with `prisma migrate deploy`.
     try {
-      execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
-        env: { ...process.env, DATABASE_URL: testDatabaseUrl, CHECKPOINT_DISABLE: '1' },
-        stdio: 'pipe',
-      });
+      await applyMigrations(testDatabaseUrl);
     } catch (err) {
-      const output = (err as { stdout?: Buffer; stderr?: Buffer }).stderr?.toString() ?? '';
-      throw new Error(`Applying migrations to the test database failed:\n${output}`, {
+      const reason = err instanceof MigrationError ? err.message : String(err);
+      throw new Error(`Applying migrations to the test database failed:\n${reason}`, {
         cause: err,
       });
     }

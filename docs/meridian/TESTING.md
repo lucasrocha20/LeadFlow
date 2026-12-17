@@ -61,7 +61,7 @@ Before any test file runs, the shared global setup (`test/setup/services.ts`) do
    Credentials are never printed.
 
 2. **Reachability.** It checks both services, with the same messages as the app's startup (which service, `host:port/db`, a hint).
-3. **Migrations and seed.** It runs `prisma migrate deploy` and seeds the default templates and sequences in the test database. The tests therefore never depend on the state of a development database. A new, empty `leadflow_test` is enough.
+3. **Migrations and seed.** It applies the migrations with the engine-free runner (`src/migrations.ts`, interchangeable with `prisma migrate deploy`; see [OFFLINE_INSTALL.md](OFFLINE_INSTALL.md)) and seeds the default templates and sequences in the test database. The tests therefore never depend on the state of a development database. A new, empty `leadflow_test` is enough.
 
 Inside the integration and E2E projects, `DATABASE_URL` and `REDIS_URL` are set to the test URLs (`vitest.config.ts`). Code under test can't reach the development database even if it reads the usual variables. `test/db/isolation.test.ts` checks this on every run: it asserts the mapping and that the connected database's name ends in `_test`.
 

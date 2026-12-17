@@ -15,6 +15,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # npm ci regenerated the Prisma Client (the engine is downloadable here). The committed copy
+      # must match it, since machines without Prisma's binary host use the committed one.
+      - name: Committed Prisma Client is up to date
+        run: git diff --exit-code -- src/generated
       - run: npx prisma validate
       - run: npm run lint
       - run: npm run format:check

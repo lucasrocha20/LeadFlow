@@ -76,7 +76,7 @@ Keep `MESSAGING_PROVIDER`, `EMAIL_PROVIDER` and `CRM_PROVIDER` on `dry-run` (the
 npm ci
 ```
 
-This needs the npm registry. On a machine without internet access, prime two caches beforehand with one online `npm ci`: npm's (`~/.npm`) and Prisma's engine cache (`~/.cache/prisma`). Then `npm ci --offline` works without a network, which Phase 7 verified. Copying a `node_modules` built for the same platform also works.
+This needs the npm registry, a mirror of it, or a local npm cache that already holds the lockfile's packages (`npm ci --offline`). Nothing else is downloaded: Prisma's native engine is not needed, because the generated client is committed and migrations run without it ([OFFLINE_INSTALL.md](OFFLINE_INSTALL.md)).
 
 The Prisma CLI checks for updates over the network. Offline, export `CHECKPOINT_DISABLE=1` to skip that check:
 
@@ -87,7 +87,7 @@ export CHECKPOINT_DISABLE=1
 ## 5. Create the schema and default data
 
 ```bash
-npm run db:setup    # prisma migrate deploy + prisma db seed
+npm run db:setup    # apply migrations (no Prisma engine needed) + seed
 ```
 
 The seed only creates missing templates and follow-up sequences, so it is safe to run again. The worker refuses to start without them.

@@ -15,5 +15,10 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Plain Node scripts (e.g. the postinstall): Node's globals.
+    files: ['**/*.mjs'],
+    languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
+  },
   prettier,
 );

@@ -6,14 +6,15 @@
 FROM node:22-bookworm-slim AS base
 WORKDIR /app
 
-# Full install (dev tools included), then compile. The postinstall generates the Prisma client
-# into src/generated, which the build compiles into dist/.
+# Full install (dev tools included), then compile. The postinstall (scripts/prisma-generate.mjs)
+# regenerates the Prisma client into src/generated, which the build compiles into dist/.
 FROM base AS build
 # Prisma's migration engine (release target) needs OpenSSL, which the slim image lacks.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl \
   && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json prisma.config.ts ./
 COPY prisma ./prisma
+COPY scripts/prisma-generate.mjs ./scripts/
 RUN npm ci
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src

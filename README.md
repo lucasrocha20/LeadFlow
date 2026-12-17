@@ -145,7 +145,7 @@ More detail in [docs/meridian/ARCHITECTURE.md](docs/meridian/ARCHITECTURE.md). D
 
 - **Node.js 22** and npm
 - **PostgreSQL** and **Redis**, either installed on the machine or from Docker Compose
-- No internet access is needed after `npm ci`. No accounts or credentials are needed: every provider defaults to dry-run.
+- No internet access is needed after `npm ci`, which works from an npm mirror or the local npm cache alone: Prisma's binary download server isn't needed ([OFFLINE_INSTALL.md](docs/meridian/OFFLINE_INSTALL.md)). No accounts or credentials are needed: every provider defaults to dry-run.
 
 Full requirements and every setting: [docs/meridian/ENVIRONMENT.md](docs/meridian/ENVIRONMENT.md).
 
@@ -359,19 +359,20 @@ docs/             deploy.md · next-steps.md · meridian/ (below)
 
 ## Documentation
 
-| Document                                                             | Contents                                                                |
-| -------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| [ARCHITECTURE.md](docs/meridian/ARCHITECTURE.md)                     | Processes, pipeline stages, data model, reliability model, integrations |
-| [ENVIRONMENT.md](docs/meridian/ENVIRONMENT.md)                       | Requirements and every setting                                          |
-| [NATIVE_SETUP.md](docs/meridian/NATIVE_SETUP.md)                     | Running without Docker, with troubleshooting                            |
-| [DRY_RUN_MODE.md](docs/meridian/DRY_RUN_MODE.md)                     | Offline mode, simulated providers, recordings                           |
-| [TESTING.md](docs/meridian/TESTING.md)                               | Test categories, test databases, adding tests                           |
-| [END_TO_END_VALIDATION.md](docs/meridian/END_TO_END_VALIDATION.md)   | What the system was shown to do, with results                           |
-| [SECURITY_AUDIT.md](docs/meridian/SECURITY_AUDIT.md)                 | Security and data-safety findings and fixes                             |
-| [MILESTONES.md](docs/meridian/MILESTONES.md)                         | What's done and what's planned                                          |
-| [FINAL_READINESS_REPORT.md](docs/meridian/FINAL_READINESS_REPORT.md) | Final compatibility audit: Node 22, native services, offline            |
-| [PROJECT_PROPOSAL.md](docs/meridian/PROJECT_PROPOSAL.md)             | What LeadFlow is and the next milestones                                |
-| [deploy.md](docs/deploy.md) · [next-steps.md](docs/next-steps.md)    | Deployment runbook · detailed roadmap                                   |
+| Document                                                             | Contents                                                                                      |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| [ARCHITECTURE.md](docs/meridian/ARCHITECTURE.md)                     | Processes, pipeline stages, data model, reliability model, integrations                       |
+| [ENVIRONMENT.md](docs/meridian/ENVIRONMENT.md)                       | Requirements and every setting                                                                |
+| [NATIVE_SETUP.md](docs/meridian/NATIVE_SETUP.md)                     | Running without Docker, with troubleshooting                                                  |
+| [DRY_RUN_MODE.md](docs/meridian/DRY_RUN_MODE.md)                     | Offline mode, simulated providers, recordings                                                 |
+| [OFFLINE_INSTALL.md](docs/meridian/OFFLINE_INSTALL.md)               | Installing and migrating without internet or Prisma's binary host; clean-install verification |
+| \1                                                                   | Test categories, test databases, adding tests                                                 |
+| [END_TO_END_VALIDATION.md](docs/meridian/END_TO_END_VALIDATION.md)   | What the system was shown to do, with results                                                 |
+| [SECURITY_AUDIT.md](docs/meridian/SECURITY_AUDIT.md)                 | Security and data-safety findings and fixes                                                   |
+| [MILESTONES.md](docs/meridian/MILESTONES.md)                         | What's done and what's planned                                                                |
+| [FINAL_READINESS_REPORT.md](docs/meridian/FINAL_READINESS_REPORT.md) | Final compatibility audit: Node 22, native services, offline                                  |
+| [PROJECT_PROPOSAL.md](docs/meridian/PROJECT_PROPOSAL.md)             | What LeadFlow is and the next milestones                                                      |
+| [deploy.md](docs/deploy.md) · [next-steps.md](docs/next-steps.md)    | Deployment runbook · detailed roadmap                                                         |
 
 ## License
 
