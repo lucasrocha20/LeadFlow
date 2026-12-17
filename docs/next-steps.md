@@ -87,9 +87,9 @@ The rules in `config/scoring.json` are hand-tuned. With real data:
 - Report on tier accuracy: how many `cold` leads converted, how many `hot` leads went `unresponsive`.
 - Use this to adjust the weights. A learned model only makes sense once there are hundreds of conversions.
 
-### 3.4 LLM-assisted qualification (M)
+### 3.4 LLM-assisted qualification — OUT OF SCOPE FOR MERIDIAN
 
-> **Out of scope for the Meridian readiness work**, which excludes AI model inference (see `docs/meridian/MILESTONES.md`). Kept here as a product idea only.
+> **OUT OF SCOPE FOR MERIDIAN.** The Meridian scope excludes AI model development, testing and inference (see `.claude/PLAN.md`, "Meridian scope"). Not implemented. Kept here only as a record of an earlier product idea.
 
 Phase 2 step 5, not done. Classify free-text answers (intent, urgency, budget mentioned in prose) and feed the result into the rule engine as a fact (e.g. `llm.intent`), so the scoring stays explainable and configurable in JSON. Guardrails:
 
@@ -166,7 +166,7 @@ These are in the plan's "avoid in v1" list, and nothing in the code needs them y
 
 - **Multi-tenancy** (several client companies on one install). It touches every table and query. If it becomes a business need, decide early between a `tenantId` column with row-level security and one database per tenant.
 - **Splitting the worker** into one process per queue. The pipeline already runs one BullMQ worker per queue, so this is a deployment change (a `QUEUES` env var selecting which workers to start), not an architectural one.
-- **Multiple LLM providers**, event sourcing, microservices.
+- **Multiple LLM providers** (OUT OF SCOPE FOR MERIDIAN), event sourcing, microservices.
 
 ---
 

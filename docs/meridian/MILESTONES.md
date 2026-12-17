@@ -10,7 +10,7 @@ Where LeadFlow stands, and what comes next. "Done" means implemented **and** ver
 | --- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | 0   | Project setup: TypeScript/ESM, Fastify, Prisma, BullMQ, Zod config, CI                              | ✅ 2026-09-22                                                                   | CI workflow, `test/health.test.ts`, `test/config.test.ts`                   |
 | 1   | Automatic capture: website and Typeform webhooks, normalization, dedupe/merge, consent              | ✅ 2026-09-23                                                                   | `test/webhooks.test.ts`, `test/db/capture.test.ts`                          |
-| 2   | Qualification: JSON rule engine, tiers, disqualifiers                                               | ✅ 2026-09-23 (the planned LLM pass was not built; see below)                   | `test/scoring-*.test.ts`, `test/db/qualify.test.ts`                         |
+| 2   | Qualification: JSON rule engine, tiers, disqualifiers                                               | ✅ 2026-09-23 (the LLM pass: OUT OF SCOPE FOR MERIDIAN, not built)              | `test/scoring-*.test.ts`, `test/db/qualify.test.ts`                         |
 | 3   | Immediate contact: channel plan per tier, quiet hours, WhatsApp/Resend/dry-run adapters, rep alerts | ✅ 2026-09-23 (dry-run verified; real providers untested against live accounts) | `test/db/contact.test.ts`, `test/message-adapters.test.ts`                  |
 | 4   | Follow-up: sequences as data, enrollments, replies, opt-out, unsubscribe                            | ✅ 2026-09-23                                                                   | `test/db/followup.test.ts`, `test/reply-*.test.ts`                          |
 | 5   | CRM: pull-based HubSpot sync, dead letters, HubSpot → LeadFlow webhook                              | ✅ 2026-09-23 (no live HubSpot portal)                                          | `test/db/crm.test.ts`, `test/hubspot.test.ts`                               |
@@ -33,6 +33,8 @@ Test suite at the end of R6: 315 unit, 91 integration and 15 E2E tests.
 
 ## Planned
 
+The Meridian milestone plan is in `.claude/PLAN.md` ("Meridian scope"). It has eight areas, each with what's implemented, what's planned and measurable acceptance criteria: reliable ingestion, idempotent processing, queue and worker orchestration, retry and failure management, dead-letter handling, worker recovery, reconciliation, and audit history and observability. The items below are the detailed backlog behind it.
+
 The first five are detailed, with scope, validation strategy and definition of done, in [PROJECT_PROPOSAL.md](PROJECT_PROPOSAL.md#initial-milestones).
 
 Ordered by what would bite first in real use. Sizes are rough (S ≈ a day, M ≈ a few days). The item numbers refer to `docs/next-steps.md`, which has the design notes.
@@ -51,5 +53,5 @@ Ordered by what would bite first in real use. Sizes are rough (S ≈ a day, M �
 
 ### Out of scope for this effort
 
-- **LLM-assisted qualification** (`docs/next-steps.md` §3.4) is **not planned** under the Meridian readiness work, which excludes AI model inference. Scoring stays rule-based and explainable.
+- **LLM-assisted qualification** (`docs/next-steps.md` §3.4): **OUT OF SCOPE FOR MERIDIAN.** Not implemented and not planned; scoring stays rule-based and explainable.
 - **Multi-tenancy, splitting the worker, event sourcing, microservices** (§5): only with a concrete need.

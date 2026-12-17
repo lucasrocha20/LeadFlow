@@ -92,7 +92,7 @@ I want to keep improving LeadFlow in small, verifiable steps, focused on reliabi
 
 Later, depending on what the first steps show: duplicate-proof CRM notes and a CRM rate limit shared by all workers; per-user admin access with an audit log; template and sequence management through the admin API.
 
-Out of scope: AI or LLM-based features. Qualification stays rule-based and explainable.
+AI or LLM-based features are **OUT OF SCOPE FOR MERIDIAN**. Qualification stays rule-based and explainable.
 
 ## Success Criteria
 

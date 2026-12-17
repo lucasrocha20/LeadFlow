@@ -2,6 +2,30 @@
 
 Automatically capture, qualify and follow up on leads by connecting forms, a CRM, messaging (WhatsApp/SMS) and email.
 
+## Meridian scope: Reliable Event-Driven Processing Under Failures
+
+For the Meridian evaluation, LeadFlow is presented as a **deterministic, event-driven processing system**. Its central engineering challenge is **Reliable Event-Driven Processing Under Failures**: it must process incoming events reliably despite duplicate submissions, worker interruptions, temporary infrastructure failures, retries and inconsistent processing states. Lead follow-up is the domain. Reliability is the engineering subject.
+
+**What this is not.** LeadFlow is not an AI product.
+- No AI/ML model development, training, testing, inference or serving is in scope, and none exists in the code.
+- Scoring is rule-based and explainable (`config/scoring.json`).
+- The earlier LLM-assisted qualification idea and "multiple AI providers" are **OUT OF SCOPE FOR MERIDIAN** (see Phase 2 and "Avoid in version 1" below).
+
+The table below separates what is **implemented** (verified in the code and covered by tests) from what is **planned**. Planned items are not claimed to exist. Every acceptance criterion is measurable by a test or a command. The detailed evidence is in `docs/meridian/MERIDIAN_READINESS_AUDIT.md` §3.
+
+| # | Milestone | Implemented today (evidence) | Planned | Acceptance criteria (measurable) |
+| --- | --- | --- | --- | --- |
+| 1 | **Reliable event ingestion** | Signed webhooks verified against the raw body; Zod validation (401/400/404/413); capture in one transaction serialized per person by advisory locks; raw payload kept on the `captured` event (`src/routes/webhooks.ts`, `src/capture/captureLead.ts`) | — | 10 identical concurrent submissions give exactly 1 lead and 1 `captured` event; an invalid request persists and enqueues nothing; a database failure mid-capture leaves no partial lead (`test/e2e/resilience.test.ts`, passing) |
+| 2 | **Idempotent event processing** | A unique `LeadEvent.dedupeKey` per stage; job ids = event ids; the send checks `message_sent` before calling the provider (`prisma/schema.prisma`, `src/queue.ts`, `src/contact/sendMessage.ts`) | Close the remaining window: write a send-intent record before the provider call, so a crash after the provider accepted a message never leads to a second call | A redelivered job (new id, same data) adds 0 events and 0 provider calls (passing). **Planned:** with a database failure injected after the provider accepted a message, the provider is called exactly once (`resilience.test.ts` "provider accepted" changes from asserting 2 calls to 1) |
+| 3 | **Queue and worker orchestration** | 5 work queues + a CRM dead-letter queue with per-queue concurrency; the API only enqueues; the worker is a separate process (`src/queue.ts`, `src/pipeline.ts`) | An explicit lead-state machine: allowed status transitions declared in one place and enforced, with an event for each transition | 2 independent worker sets × 20 leads: each lead processed exactly once (passing). **Planned:** a test enumerates every transition; disallowed ones are rejected and leave the state unchanged |
+| 4 | **Retry and failure management** | Bounded exponential retries per queue (5 / 6 / 8 attempts); permanent errors skip retries; CRM rate limits pause the queue; `message_failed` recorded only when final (`src/queue.ts`, `src/contact/sendMessage.ts`, `src/crm/syncLead.ts`) | Record the failure reason durably for **every** stage, not only sends and CRM | A temporary failure succeeds on a later attempt with no failure event; a permanent failure is attempted once and recorded (`test/e2e/dry-run.test.ts`, `test/db/contact.test.ts`, passing). **Planned:** each stage's final failure leaves a PostgreSQL record with its reason |
+| 5 | **Dead Letter Queue handling** | For CRM sync: dead-letter after a permanent error or the last attempt, skipped by sweeps, requeue by CLI or admin API, alert (`src/crm/syncLead.ts`, `scripts/crm-requeue.ts`) | A durable dead-letter record for all five work queues, listed and requeued through the admin API, with an alert | CRM: dead-letter → requeue → synced (`resilience.test.ts`, passing). **Planned:** a forced permanent failure in each queue appears in the dead-letter listing with its reason after BullMQ's 7-day retention; requeueing processes it exactly once |
+| 6 | **Worker recovery** | Graceful shutdown finishes in-flight jobs within `SHUTDOWN_TIMEOUT_MS`; stalled jobs of a killed worker are recovered by another worker (BullMQ defaults); startup checks (`src/startup.ts`) | Configurable lock and stalled-check intervals; measured recovery time | SIGTERM: in-flight sends complete, exit 0. SIGKILL: jobs recovered and sent exactly once, measured ~60 s (`test/e2e/crash-recovery.test.ts`, passing). **Planned:** recovery happens within the configured bound, asserted by the test |
+| 7 | **Event reconciliation** | Follow-up schedules rebuilt from `Enrollment.nextRunAt` every 10 min; CRM backlog derived from each lead's event cursor every 30 s (`src/followup/enrollment.ts`, `src/crm/syncLead.ts`) | Reconcile leads stranded by Redis data loss (captured but not scored, qualified but not contacted), re-enqueueing under the original job ids, plus an alert | Follow-up reconcile is idempotent (`test/db/followup.test.ts`, passing). **Planned:** after deleting the Redis data mid-pipeline, every lead is contacted exactly once within one reconciliation interval; running reconciliation twice enqueues nothing new |
+| 8 | **Audit history and observability** | Append-only `LeadEvent` (no code updates or deletes events); lead timeline API, funnel metrics, alerts, Bull Board, `/health/ready` (`src/admin/`, `src/routes/admin.ts`) | A metrics endpoint (queue depth, job outcomes and durations per queue) and a processing-status summary | The 14-step workflow test asserts the exact event order and unique dedupe keys (`test/e2e/workflow.test.ts`, passing). **Planned:** a test scrapes the metrics endpoint during an E2E run and sees the counters change; no personal data in any metric label |
+
+All milestones run locally without Docker, cloud services, production accounts or external APIs: dry-run providers, `OFFLINE_MODE`, and local PostgreSQL and Redis (`docs/meridian/OFFLINE_INSTALL.md`, `docs/meridian/DRY_RUN_MODE.md`).
+
 ## Pipeline
 
 ```
@@ -87,7 +111,7 @@ Design rules:
 - Full DDD architecture.
 - Separate frontend/backend monorepo.
 - Advanced observability.
-- Multiple AI providers from the beginning.
+- Multiple AI providers from the beginning. **OUT OF SCOPE FOR MERIDIAN:** no AI provider is used, or planned, in the Meridian scope.
 - Overengeneering
 
 ## Implementation steps
@@ -120,13 +144,13 @@ Implementation notes:
 - Merge policy: match on email or phone (oldest lead wins) and fill blanks only. First-touch UTM wins, answers (`Lead.fields`) are merged with the newest winning, and consent stays once given. Each submission's raw payload is kept on its `captured` event. Advisory locks on email/phone serialize concurrent captures of the same person.
 - Queue: the job id is the `captured` event id. If enqueueing fails after the commit, the webhook returns 500, and the provider's retry hits the dedupe path, which enqueues the job again.
 
-### Phase 2 — Qualification ✅ (done 2026-09-23, LLM pass not done)
+### Phase 2 — Qualification ✅ (done 2026-09-23; the LLM pass is OUT OF SCOPE FOR MERIDIAN)
 
 1. Rule-based scoring engine that reads JSON rules (e.g. budget field, company size, source, valid phone, business email vs. free email).
 2. Map score to tier: hot / warm / cold / disqualified (thresholds come from config).
 3. Hard disqualifiers: invalid contact data, spam patterns, blocked domains, missing consent.
 4. Save the score and tier with a `scored` event, then enqueue `lead.qualified`.
-5. _(Optional, later)_ an LLM-assisted pass to classify free-text answers such as intent or urgency.
+5. ~~_(Optional, later)_ an LLM-assisted pass to classify free-text answers such as intent or urgency.~~ **OUT OF SCOPE FOR MERIDIAN.** Not implemented and not planned; qualification stays rule-based.
 
 **Done when:** unit tests cover each rule, and fixture leads land in the expected tiers.
 
