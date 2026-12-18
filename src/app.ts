@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyError } from 'fastify';
@@ -43,6 +44,9 @@ function trustProxy(value: boolean | number | string | undefined) {
 export async function buildApp(deps: AppDeps) {
   const app = Fastify({
     logger: loggerOptions(deps.config),
+    // Unique across processes and restarts: it becomes the workflow correlation id of what a
+    // request starts (ADR 0011). Incoming X-Request-Id headers are not trusted.
+    genReqId: () => randomUUID(),
     trustProxy: trustProxy(deps.config.TRUST_PROXY),
   });
 

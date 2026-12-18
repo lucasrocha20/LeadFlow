@@ -1,5 +1,7 @@
 import { asJson, type Db } from '../db.js';
 import type { EnrollmentStatus, Lead, LeadTier, Prisma } from '../generated/prisma/client.js';
+import { FOLLOW_UP_FLOW } from '../flows/names.js';
+import { isEngineEnrollment } from '../flows/ownership.js';
 import type { FollowUpStepJob } from '../queue.js';
 
 type Tx = Prisma.TransactionClient;
@@ -86,10 +88,15 @@ export async function reconcileEnrollments(
   enqueue: (job: FollowUpStepJob) => Promise<void>,
   { now = new Date(), horizonMs }: { now?: Date; horizonMs: number },
 ): Promise<number> {
-  const due = await db.enrollment.findMany({
-    where: { status: 'active', nextRunAt: { lte: new Date(now.getTime() + horizonMs) } },
-    select: { id: true, currentStep: true, nextRunAt: true },
-  });
+  // Enrollments driven by the workflow engine (their steps are runs) are not legacy's to fix.
+  const due = await db.$queryRaw<{ id: string; currentStep: number; nextRunAt: Date | null }[]>`
+    SELECT e.id, e."currentStep", e."nextRunAt" FROM "Enrollment" e
+    WHERE e.status = 'active'
+      AND e."nextRunAt" <= ${new Date(now.getTime() + horizonMs)}
+      AND NOT EXISTS (
+        SELECT 1 FROM "WorkflowRun" w
+        WHERE w.type = ${FOLLOW_UP_FLOW} AND w."idempotencyKey" LIKE 'followup-' || e.id || '-%'
+      )`;
   for (const enrollment of due) {
     await enqueue({
       enrollmentId: enrollment.id,
@@ -138,7 +145,16 @@ export async function resumeEnrollment(
   db: Db,
   enrollmentId: string,
   now = new Date(),
-): Promise<PauseOutcome & { job?: FollowUpStepJob }> {
+  {
+    startEngineStep,
+  }: {
+    /**
+     * Starts the step as a workflow run, in this transaction, when the enrollment is driven by
+     * the engine (then `engine: true` and nothing is left to enqueue).
+     */
+    startEngineStep?: (tx: Tx, job: FollowUpStepJob, leadId: string) => Promise<unknown>;
+  } = {},
+): Promise<PauseOutcome & { job?: FollowUpStepJob; engine?: boolean }> {
   return db.$transaction(async (tx) => {
     const enrollment = await lockEnrollment(tx, enrollmentId);
     if (!enrollment) return { status: 'not_found' };
@@ -157,12 +173,12 @@ export async function resumeEnrollment(
         payload: asJson({ enrollmentId, sequence: enrollment.sequence.name }),
       },
     });
-    return {
-      status: 'resumed',
-      enrollmentId,
-      leadId: enrollment.leadId,
-      job: { enrollmentId, step: enrollment.currentStep, runAt: nextRunAt.getTime() },
-    };
+    const job = { enrollmentId, step: enrollment.currentStep, runAt: nextRunAt.getTime() };
+    if (startEngineStep && (await isEngineEnrollment(tx, enrollmentId))) {
+      await startEngineStep(tx, job, enrollment.leadId);
+      return { status: 'resumed', enrollmentId, leadId: enrollment.leadId, job, engine: true };
+    }
+    return { status: 'resumed', enrollmentId, leadId: enrollment.leadId, job };
   });
 }
 

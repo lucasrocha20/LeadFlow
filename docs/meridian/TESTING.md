@@ -37,6 +37,7 @@ Queue-processing cases run real BullMQ queues and workers: retries, backoff, rat
 - `e2e.test.ts`: the full lifecycle, including CRM sync, erasure and re-submission.
 - `resilience.test.ts`: duplicate webhooks and jobs, two competing workers, invalid payloads, provider failures with dead-letter recovery, and database/queue failures mid-capture.
 - `crash-recovery.test.ts`: `src/worker.ts` as a child process, interrupted by SIGTERM (graceful) and SIGKILL (stalled-job recovery; about 60 s).
+- `engine-crash-recovery.test.ts`: the same in engine mode (`WORKFLOW_ENGINE=engine`): SIGTERM lets the leased sends finish; after SIGKILL the reaper expires the leases (30 s), flags the attempts `outcomeUnknown`, and another worker sends each message once (about 40 s).
 - `dry-run.test.ts`: no network request, and simulated failures through BullMQ's retries.
 
 ## Test databases: what keeps tests away from real data
@@ -84,6 +85,8 @@ Redis needs nothing. Database indexes 0–15 exist by default, so use one the ap
 ## Isolation and cleanup within a run
 
 - **Files run one at a time** in the integration and E2E projects. They share one database and one Redis database.
+- **Projects run one after the other** when a command runs several (`test:db`, `test:all`): integration first, then E2E (`sequence.groupOrder`). Every E2E pipeline runs a workflow worker, which claims any due LeadFlow workflow step in the database whatever its BullMQ prefix, including the integration tests' (`test/db/flows.test.ts`). For the same reason `test/e2e/engine-mode.test.ts` closes its systems after each test.
+- **Workflow runs** reference their lead by subject id (no foreign key), so tests delete a lead's runs with the lead (`e2eContext` does). `test/db/flows.test.ts` also removes `flow-test` leads and LeadFlow runs left by an interrupted earlier run, since its reaper would otherwise retry their expired leases.
 - **Rows:** each test creates its own leads, with random synthetic addresses (`…@example.com`, or a company domain the scoring rules need) and unique names for its templates and sequences. Each deletes what it created (leads, and any suppressions, erasure logs, templates or sequences) in `afterAll`.
 - **Redis:** every queue, worker and `QueueEvents` in a DB test uses its own BullMQ prefix (`testPrefix()` in `test/db/support.ts`), and the test deletes those keys afterwards (`deleteKeys()`). The E2E tests do the same with their own prefixes. Nothing uses the default `bull:` prefix, so a test never shares queues with another test, an earlier run, or a worker on the same Redis database.
 - **Time:** tests that depend on time pass a clock (`now`, `crmNow`) or use Vitest fake timers. The E2E tests turn off quiet hours so results don't depend on the time of day.
@@ -127,3 +130,20 @@ This job was simulated locally: a copy of the tree with no `.env`, only the `TES
 - **Database or Redis behavior:** an integration test in `test/db/`. Use unique synthetic data, delete it in `afterAll`, and give every BullMQ object `testPrefix('<name>')`, with `deleteKeys(redis, prefix)` in the `finally`.
 - **A whole flow:** an E2E test in `test/e2e/` with `createApi` and `startPipeline`, its own `prefix`, `intervals: false`, and explicit calls to periodic tasks (`pipeline.crmSweep()`).
 - **A test that waits:** poll with a deadline (see `waitFor` in the E2E tests) rather than fixed sleeps.
+
+## Benchmarks and live checks (not tests)
+
+`test/bench/` holds scripts that measure or exercise the system rather than assert; they are not
+part of any Vitest project. Both refuse anything but the guarded test database and Redis
+(`resolveTestTargets`) and delete what they create. Results: `docs/architecture/final-report.md`.
+
+```bash
+node --env-file=.env --import tsx test/bench/workflow-throughput.ts [--runs 1000] [--steps 3] [--workers 1,2,4] [--concurrency 10] [--processes]
+npm run build && node --env-file=.env --import tsx test/bench/live-check.ts [--restart-postgres]
+```
+
+`workflow-throughput.ts` drains a backlog of no-op step chains with N workers (in one process, or
+one child process each with `--processes`) and prints steps/s, attempt latency and a correctness
+check, then measures idle start-to-finish latency. `live-check.ts` runs the built API and worker
+(`dist/`) in engine mode on port 3099 and checks startup, a capture end to end, a worker restart,
+optionally a PostgreSQL container restart, and a clean shutdown.

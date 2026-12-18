@@ -440,6 +440,84 @@ export type EnumConsentPurposeWithAggregatesFilter<$PrismaModel = never> = {
   _max?: Prisma.NestedEnumConsentPurposeFilter<$PrismaModel>
 }
 
+export type EnumWorkflowRunStateFilter<$PrismaModel = never> = {
+  equals?: $Enums.WorkflowRunState | Prisma.EnumWorkflowRunStateFieldRefInput<$PrismaModel>
+  in?: $Enums.WorkflowRunState[] | Prisma.ListEnumWorkflowRunStateFieldRefInput<$PrismaModel>
+  notIn?: $Enums.WorkflowRunState[] | Prisma.ListEnumWorkflowRunStateFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumWorkflowRunStateFilter<$PrismaModel> | $Enums.WorkflowRunState
+}
+
+export type EnumWorkflowRunStateWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.WorkflowRunState | Prisma.EnumWorkflowRunStateFieldRefInput<$PrismaModel>
+  in?: $Enums.WorkflowRunState[] | Prisma.ListEnumWorkflowRunStateFieldRefInput<$PrismaModel>
+  notIn?: $Enums.WorkflowRunState[] | Prisma.ListEnumWorkflowRunStateFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumWorkflowRunStateWithAggregatesFilter<$PrismaModel> | $Enums.WorkflowRunState
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumWorkflowRunStateFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumWorkflowRunStateFilter<$PrismaModel>
+}
+
+export type EnumWorkflowStepStateFilter<$PrismaModel = never> = {
+  equals?: $Enums.WorkflowStepState | Prisma.EnumWorkflowStepStateFieldRefInput<$PrismaModel>
+  in?: $Enums.WorkflowStepState[] | Prisma.ListEnumWorkflowStepStateFieldRefInput<$PrismaModel>
+  notIn?: $Enums.WorkflowStepState[] | Prisma.ListEnumWorkflowStepStateFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumWorkflowStepStateFilter<$PrismaModel> | $Enums.WorkflowStepState
+}
+
+export type EnumWorkflowStepStateWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.WorkflowStepState | Prisma.EnumWorkflowStepStateFieldRefInput<$PrismaModel>
+  in?: $Enums.WorkflowStepState[] | Prisma.ListEnumWorkflowStepStateFieldRefInput<$PrismaModel>
+  notIn?: $Enums.WorkflowStepState[] | Prisma.ListEnumWorkflowStepStateFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumWorkflowStepStateWithAggregatesFilter<$PrismaModel> | $Enums.WorkflowStepState
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumWorkflowStepStateFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumWorkflowStepStateFilter<$PrismaModel>
+}
+
+export type EnumStepAttemptOutcomeFilter<$PrismaModel = never> = {
+  equals?: $Enums.StepAttemptOutcome | Prisma.EnumStepAttemptOutcomeFieldRefInput<$PrismaModel>
+  in?: $Enums.StepAttemptOutcome[] | Prisma.ListEnumStepAttemptOutcomeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.StepAttemptOutcome[] | Prisma.ListEnumStepAttemptOutcomeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumStepAttemptOutcomeFilter<$PrismaModel> | $Enums.StepAttemptOutcome
+}
+
+export type EnumStepAttemptOutcomeWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.StepAttemptOutcome | Prisma.EnumStepAttemptOutcomeFieldRefInput<$PrismaModel>
+  in?: $Enums.StepAttemptOutcome[] | Prisma.ListEnumStepAttemptOutcomeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.StepAttemptOutcome[] | Prisma.ListEnumStepAttemptOutcomeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumStepAttemptOutcomeWithAggregatesFilter<$PrismaModel> | $Enums.StepAttemptOutcome
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumStepAttemptOutcomeFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumStepAttemptOutcomeFilter<$PrismaModel>
+}
+
+export type BigIntFilter<$PrismaModel = never> = {
+  equals?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  in?: bigint[] | number[] | Prisma.ListBigIntFieldRefInput<$PrismaModel>
+  notIn?: bigint[] | number[] | Prisma.ListBigIntFieldRefInput<$PrismaModel>
+  lt?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  lte?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  gt?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  gte?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedBigIntFilter<$PrismaModel> | bigint | number
+}
+
+export type BigIntWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  in?: bigint[] | number[] | Prisma.ListBigIntFieldRefInput<$PrismaModel>
+  notIn?: bigint[] | number[] | Prisma.ListBigIntFieldRefInput<$PrismaModel>
+  lt?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  lte?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  gt?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  gte?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedBigIntWithAggregatesFilter<$PrismaModel> | bigint | number
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _avg?: Prisma.NestedFloatFilter<$PrismaModel>
+  _sum?: Prisma.NestedBigIntFilter<$PrismaModel>
+  _min?: Prisma.NestedBigIntFilter<$PrismaModel>
+  _max?: Prisma.NestedBigIntFilter<$PrismaModel>
+}
+
 export type NestedStringFilter<$PrismaModel = never> = {
   equals?: string | Prisma.StringFieldRefInput<$PrismaModel>
   in?: string[] | Prisma.ListStringFieldRefInput<$PrismaModel>
@@ -823,6 +901,84 @@ export type NestedEnumConsentPurposeWithAggregatesFilter<$PrismaModel = never> =
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumConsentPurposeFilter<$PrismaModel>
   _max?: Prisma.NestedEnumConsentPurposeFilter<$PrismaModel>
+}
+
+export type NestedEnumWorkflowRunStateFilter<$PrismaModel = never> = {
+  equals?: $Enums.WorkflowRunState | Prisma.EnumWorkflowRunStateFieldRefInput<$PrismaModel>
+  in?: $Enums.WorkflowRunState[] | Prisma.ListEnumWorkflowRunStateFieldRefInput<$PrismaModel>
+  notIn?: $Enums.WorkflowRunState[] | Prisma.ListEnumWorkflowRunStateFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumWorkflowRunStateFilter<$PrismaModel> | $Enums.WorkflowRunState
+}
+
+export type NestedEnumWorkflowRunStateWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.WorkflowRunState | Prisma.EnumWorkflowRunStateFieldRefInput<$PrismaModel>
+  in?: $Enums.WorkflowRunState[] | Prisma.ListEnumWorkflowRunStateFieldRefInput<$PrismaModel>
+  notIn?: $Enums.WorkflowRunState[] | Prisma.ListEnumWorkflowRunStateFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumWorkflowRunStateWithAggregatesFilter<$PrismaModel> | $Enums.WorkflowRunState
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumWorkflowRunStateFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumWorkflowRunStateFilter<$PrismaModel>
+}
+
+export type NestedEnumWorkflowStepStateFilter<$PrismaModel = never> = {
+  equals?: $Enums.WorkflowStepState | Prisma.EnumWorkflowStepStateFieldRefInput<$PrismaModel>
+  in?: $Enums.WorkflowStepState[] | Prisma.ListEnumWorkflowStepStateFieldRefInput<$PrismaModel>
+  notIn?: $Enums.WorkflowStepState[] | Prisma.ListEnumWorkflowStepStateFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumWorkflowStepStateFilter<$PrismaModel> | $Enums.WorkflowStepState
+}
+
+export type NestedEnumWorkflowStepStateWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.WorkflowStepState | Prisma.EnumWorkflowStepStateFieldRefInput<$PrismaModel>
+  in?: $Enums.WorkflowStepState[] | Prisma.ListEnumWorkflowStepStateFieldRefInput<$PrismaModel>
+  notIn?: $Enums.WorkflowStepState[] | Prisma.ListEnumWorkflowStepStateFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumWorkflowStepStateWithAggregatesFilter<$PrismaModel> | $Enums.WorkflowStepState
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumWorkflowStepStateFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumWorkflowStepStateFilter<$PrismaModel>
+}
+
+export type NestedEnumStepAttemptOutcomeFilter<$PrismaModel = never> = {
+  equals?: $Enums.StepAttemptOutcome | Prisma.EnumStepAttemptOutcomeFieldRefInput<$PrismaModel>
+  in?: $Enums.StepAttemptOutcome[] | Prisma.ListEnumStepAttemptOutcomeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.StepAttemptOutcome[] | Prisma.ListEnumStepAttemptOutcomeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumStepAttemptOutcomeFilter<$PrismaModel> | $Enums.StepAttemptOutcome
+}
+
+export type NestedEnumStepAttemptOutcomeWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.StepAttemptOutcome | Prisma.EnumStepAttemptOutcomeFieldRefInput<$PrismaModel>
+  in?: $Enums.StepAttemptOutcome[] | Prisma.ListEnumStepAttemptOutcomeFieldRefInput<$PrismaModel>
+  notIn?: $Enums.StepAttemptOutcome[] | Prisma.ListEnumStepAttemptOutcomeFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumStepAttemptOutcomeWithAggregatesFilter<$PrismaModel> | $Enums.StepAttemptOutcome
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumStepAttemptOutcomeFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumStepAttemptOutcomeFilter<$PrismaModel>
+}
+
+export type NestedBigIntFilter<$PrismaModel = never> = {
+  equals?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  in?: bigint[] | number[] | Prisma.ListBigIntFieldRefInput<$PrismaModel>
+  notIn?: bigint[] | number[] | Prisma.ListBigIntFieldRefInput<$PrismaModel>
+  lt?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  lte?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  gt?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  gte?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedBigIntFilter<$PrismaModel> | bigint | number
+}
+
+export type NestedBigIntWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  in?: bigint[] | number[] | Prisma.ListBigIntFieldRefInput<$PrismaModel>
+  notIn?: bigint[] | number[] | Prisma.ListBigIntFieldRefInput<$PrismaModel>
+  lt?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  lte?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  gt?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  gte?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedBigIntWithAggregatesFilter<$PrismaModel> | bigint | number
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _avg?: Prisma.NestedFloatFilter<$PrismaModel>
+  _sum?: Prisma.NestedBigIntFilter<$PrismaModel>
+  _min?: Prisma.NestedBigIntFilter<$PrismaModel>
+  _max?: Prisma.NestedBigIntFilter<$PrismaModel>
 }
 
 

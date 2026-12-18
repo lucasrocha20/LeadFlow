@@ -141,6 +141,37 @@ describe('GET /admin/api/leads/:id', () => {
   });
 });
 
+describe('GET /admin/api/leads/:id/workflows', () => {
+  it('returns the history, 404 for an unknown lead, 400 for a malformed id', async () => {
+    const { app, service } = await makeApp();
+    const id = randomUUID();
+    service.leadWorkflows.mockImplementation(async (leadId) =>
+      leadId === id ? { runs: [], truncated: false } : null,
+    );
+    const found = await app.inject({
+      method: 'GET',
+      url: `/admin/api/leads/${id}/workflows`,
+      headers: bearer,
+    });
+    expect(found.statusCode).toBe(200);
+    expect(found.json()).toEqual({ runs: [], truncated: false });
+    const missing = await app.inject({
+      method: 'GET',
+      url: `/admin/api/leads/${randomUUID()}/workflows`,
+      headers: bearer,
+    });
+    expect(missing.statusCode).toBe(404);
+    const malformed = await app.inject({
+      method: 'GET',
+      url: '/admin/api/leads/not-a-uuid/workflows',
+      headers: bearer,
+    });
+    expect(malformed.statusCode).toBe(400);
+    const anonymous = await app.inject({ method: 'GET', url: `/admin/api/leads/${id}/workflows` });
+    expect(anonymous.statusCode).toBe(401);
+  });
+});
+
 describe('enrollment pause/resume', () => {
   const id = randomUUID();
 
@@ -365,5 +396,81 @@ describe('privacy requests', () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json()).toEqual({ error: 'invalid_subject', message: 'Invalid phone' });
+  });
+});
+
+describe('workflow inspection routes', () => {
+  const get = (url: string, headers: Record<string, string> = bearer) =>
+    app!.inject({ method: 'GET', url, headers });
+
+  it('lists runs with parsed filters; rejects bad filters and cursors', async () => {
+    const { service } = await makeApp();
+    service.listWorkflowRuns.mockResolvedValue({ runs: [], nextCursor: null });
+    const ok = await get(
+      '/admin/api/workflows?type=lead-intake&state=failed,running&correlationId=c-1&limit=10',
+    );
+    expect(ok.statusCode).toBe(200);
+    expect(service.listWorkflowRuns).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'lead-intake',
+        state: ['failed', 'running'],
+        correlationId: 'c-1',
+        limit: 10,
+      }),
+    );
+    expect((await get('/admin/api/workflows?state=exploded')).statusCode).toBe(400);
+    expect((await get('/admin/api/workflows?limit=0')).statusCode).toBe(400);
+    const { InvalidRunCursorError } = await import('../src/workflow/inspect.js');
+    service.listWorkflowRuns.mockRejectedValueOnce(new InvalidRunCursorError('bad'));
+    const badCursor = await get('/admin/api/workflows?cursor=nope');
+    expect(badCursor.statusCode).toBe(400);
+    expect(badCursor.json()).toEqual({ error: 'invalid_cursor' });
+  });
+
+  it('serves metrics (window in minutes), recovery, and one run (404 when unknown)', async () => {
+    const { service } = await makeApp();
+    service.workflowMetrics.mockResolvedValue({ scheduler: {} } as never);
+    service.workflowRecovery.mockResolvedValue({ expiredLeases: 0 } as never);
+    expect((await get('/admin/api/workflows/metrics?windowMinutes=15')).statusCode).toBe(200);
+    expect(service.workflowMetrics).toHaveBeenCalledWith(15 * 60_000);
+    expect((await get('/admin/api/workflows/metrics')).statusCode).toBe(200);
+    expect(service.workflowMetrics).toHaveBeenLastCalledWith(60 * 60_000);
+    expect((await get('/admin/api/workflows/metrics?windowMinutes=0')).statusCode).toBe(400);
+    expect((await get('/admin/api/workflows/recovery')).json()).toEqual({ expiredLeases: 0 });
+
+    const id = randomUUID();
+    service.workflowRun.mockImplementation(async (runId) =>
+      runId === id ? ({ run: { id } } as never) : null,
+    );
+    expect((await get(`/admin/api/workflows/${id}`)).json()).toEqual({ run: { id } });
+    expect((await get(`/admin/api/workflows/${randomUUID()}`)).statusCode).toBe(404);
+    expect((await get('/admin/api/workflows/not-a-uuid')).statusCode).toBe(400);
+    expect((await get('/admin/api/workflows/metrics', {})).statusCode).toBe(401);
+  });
+
+  it('controls a run: 200, 404, 409, and 400 for an unknown action', async () => {
+    const { service } = await makeApp();
+    const id = randomUUID();
+    const post = (url: string, payload?: object) =>
+      app!.inject({ method: 'POST', url, headers: bearer, ...(payload && { payload }) });
+    service.controlWorkflowRun.mockResolvedValueOnce({
+      status: 'ok',
+      changed: true,
+      state: 'cancelled',
+    });
+    const cancelled = await post(`/admin/api/workflows/${id}/cancel`, { reason: 'duplicate' });
+    expect(cancelled.statusCode).toBe(200);
+    expect(service.controlWorkflowRun).toHaveBeenCalledWith(id, 'cancel', 'duplicate');
+
+    service.controlWorkflowRun.mockResolvedValueOnce({ status: 'not_found' });
+    expect((await post(`/admin/api/workflows/${id}/retry`)).statusCode).toBe(404);
+
+    service.controlWorkflowRun.mockResolvedValueOnce({ status: 'conflict', current: 'completed' });
+    const conflict = await post(`/admin/api/workflows/${id}/retry`);
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toMatchObject({ error: 'invalid_state', current: 'completed' });
+
+    expect((await post(`/admin/api/workflows/${id}/explode`)).statusCode).toBe(400);
+    expect(service.controlWorkflowRun).toHaveBeenCalledTimes(3);
   });
 });

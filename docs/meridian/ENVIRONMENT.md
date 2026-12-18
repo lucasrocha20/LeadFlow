@@ -59,6 +59,12 @@ Both processes are single Node.js processes. No CPU, memory or throughput figure
 | `TRUST_PROXY`           | off     | Behind a proxy: `true`, a hop count, or a list of proxy IPs/CIDRs. Controls the client IP used by rate limiting and logs. |
 | `RATE_LIMIT_PER_MINUTE` | `300`   | Requests per minute per client IP on every route except `/health*`. `0` disables the limit.                               |
 
+### Workflow engine
+
+| Variable          | Default  | Description                                                                                                                                                                                                                                                           |
+| ----------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WORKFLOW_ENGINE` | `legacy` | Who starts new work: `legacy` (BullMQ jobs) or `engine` (workflow runs in PostgreSQL; see `docs/architecture/leadflow-integration.md`). Every worker finishes work started in either mode. Read by capture (API) and the CRM sweep (worker): set it the same on both. |
+
 ### Capture and qualification
 
 | Variable                  | Default               | Description                                                                    |
@@ -107,16 +113,17 @@ Details in [DRY_RUN_MODE.md](DRY_RUN_MODE.md).
 
 ### Operations and privacy
 
-| Variable                   | Default                    | Description                                                                                                                              |
-| -------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `ADMIN_TOKEN`              | unset (admin off)          | At least 24 characters. Enables `/admin/api` and Bull Board at `/admin/queues` (bearer token, or Basic auth with the token as password). |
-| `DATA_RETENTION_DAYS`      | unset (keep forever)       | Minimum 30. The worker erases leads inactive for this long; opted-out addresses stay suppressed.                                         |
-| `ALERT_WEBHOOK_URL`        | unset (alerts only logged) | Slack-compatible incoming webhook                                                                                                        |
-| `ALERT_QUEUE_BACKLOG`      | `500`                      | Alert when a queue has this many waiting jobs…                                                                                           |
-| `ALERT_QUEUE_WAIT_MINUTES` | `15`                       | …or its oldest job has waited this long                                                                                                  |
-| `ALERT_SEND_FAILURES`      | `5`                        | Alert at this many failed sends on one channel…                                                                                          |
-| `ALERT_WINDOW_MINUTES`     | `15`                       | …within this window                                                                                                                      |
-| `ALERT_COOLDOWN_MINUTES`   | `60`                       | A firing alert is repeated at most this often                                                                                            |
+| Variable                   | Default                    | Description                                                                                                                                                                                  |
+| -------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_TOKEN`              | unset (admin off)          | At least 24 characters. Enables `/admin/api` and Bull Board at `/admin/queues` (bearer token, or Basic auth with the token as password).                                                     |
+| `DATA_RETENTION_DAYS`      | unset (keep forever)       | Minimum 30. The worker erases leads inactive for this long; opted-out addresses stay suppressed.                                                                                             |
+| `WORKFLOW_RETENTION_DAYS`  | `30`                       | The worker deletes finished workflow runs (with their steps and attempts) older than this, hourly; `0` keeps them. The lead timeline is not affected. See `docs/architecture/operations.md`. |
+| `ALERT_WEBHOOK_URL`        | unset (alerts only logged) | Slack-compatible incoming webhook                                                                                                                                                            |
+| `ALERT_QUEUE_BACKLOG`      | `500`                      | Alert when a queue has this many waiting jobs…                                                                                                                                               |
+| `ALERT_QUEUE_WAIT_MINUTES` | `15`                       | …or its oldest job has waited this long                                                                                                                                                      |
+| `ALERT_SEND_FAILURES`      | `5`                        | Alert at this many failed sends on one channel…                                                                                                                                              |
+| `ALERT_WINDOW_MINUTES`     | `15`                       | …within this window                                                                                                                                                                          |
+| `ALERT_COOLDOWN_MINUTES`   | `60`                       | A firing alert is repeated at most this often                                                                                                                                                |
 
 ### Read by tooling, not by the application
 

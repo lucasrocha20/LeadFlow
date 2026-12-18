@@ -11,6 +11,7 @@ import type { CrmConfig } from './crm/config.js';
 import type { CrmAdapter } from './crm/types.js';
 import { hubspotWebhook } from './crm/webhook.js';
 import type { Db } from './db.js';
+import { createLeadflowEngine, intakeOrchestration, leadflowStarters } from './flows/leadflow.js';
 import { createReplyAdapters } from './inbound/adapters/index.js';
 import { createHandleInbound } from './inbound/handleInbound.js';
 import { createOptOut } from './inbound/optOut.js';
@@ -64,6 +65,10 @@ export async function createApi({
   const publicBaseUrl = config.PUBLIC_BASE_URL;
   const adminToken = config.ADMIN_TOKEN;
   const monitor = adminToken ? createQueueMonitor(redis, onRedisError, { prefix }) : undefined;
+  // Starts LeadFlow's workflow runs (capture, resume, CRM requeue); executes none: the
+  // worker does. Its outbox wake-ups are dispatched by the worker.
+  const engine = createLeadflowEngine({ db, log: pino({ enabled: false }) });
+  const engineMode = config.WORKFLOW_ENGINE === 'engine';
 
   const app = await buildApp({
     config,
@@ -77,7 +82,7 @@ export async function createApi({
       },
     },
     formAdapters,
-    captureLead: createCaptureLead(db, queue),
+    captureLead: createCaptureLead(db, queue, intakeOrchestration(engine, engineMode)),
     replyAdapters,
     handleInbound: createHandleInbound({
       db,
@@ -114,6 +119,7 @@ export async function createApi({
                 crm ?? createCrmAdapter(config, pino(loggerOptions(config) || { enabled: false })),
               defaultCountry: config.DEFAULT_PHONE_COUNTRY,
               onEnqueueError: warn('resume: step not enqueued; the worker will reconcile it'),
+              workflows: { engineMode, starters: leadflowStarters(engine), engine },
             }),
             boardQueues: monitor.queues,
           }
@@ -128,6 +134,7 @@ export async function createApi({
       unsubscribeLinks: Boolean(unsubscribeSecret),
       crmWebhook: Boolean(hubspotSecret && publicBaseUrl),
       admin: Boolean(adminToken),
+      workflowEngine: config.WORKFLOW_ENGINE,
     },
     /** Closes the app and its queues (not `db` or `redis`, which the caller owns). */
     async close() {

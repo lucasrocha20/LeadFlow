@@ -7,7 +7,8 @@ import { z } from 'zod';
 import { adminAuth } from '../admin/auth.js';
 import { InvalidCursorError } from '../admin/leads.js';
 import { InvalidSubjectError, type AdminService } from '../admin/service.js';
-import { LeadStatus, LeadTier } from '../generated/prisma/client.js';
+import { LeadStatus, LeadTier, WorkflowRunState } from '../generated/prisma/client.js';
+import { InvalidRunCursorError } from '../workflow/inspect.js';
 
 export interface AdminDeps {
   token: string;
@@ -80,6 +81,32 @@ const eraseBody = z
   });
 
 const idParams = z.object({ id: z.uuid() });
+
+const workflowRunsQuery = z.object({
+  type: z.string().min(1).max(100).optional(),
+  state: csv(z.enum(WorkflowRunState)).optional(),
+  subjectType: z.string().min(1).max(100).optional(),
+  subjectId: z.string().min(1).max(200).optional(),
+  correlationId: z.string().min(1).max(200).optional(),
+  createdFrom: z.coerce.date().optional(),
+  createdTo: z.coerce.date().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  cursor: z.string().min(1).optional(),
+});
+const workflowMetricsQuery = z.object({
+  /** Window of the counters, in minutes (default 60, at most 7 days). */
+  windowMinutes: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(7 * 24 * 60)
+    .default(60),
+});
+const workflowActionParams = z.object({
+  id: z.uuid(),
+  action: z.enum(['cancel', 'pause', 'resume', 'retry']),
+});
+const workflowActionBody = z.object({ reason: z.string().max(500).optional() }).optional();
 const pauseBody = z.object({ reason: z.string().max(500).optional() }).optional();
 const requeueBody = z.object({ leadIds: z.array(z.uuid()).min(1).max(1000).optional() }).optional();
 
@@ -95,8 +122,9 @@ function parse<T extends z.ZodType>(
 }
 
 /**
- * Operator endpoints under /admin, all behind the admin token: lead search and timelines,
- * pausing follow-ups, queue repair, metrics, current alerts, and the Bull Board UI.
+ * Operator endpoints under /admin, all behind the admin token: lead search, timelines and
+ * workflow history, workflow inspection and control, pausing follow-ups, queue repair, metrics,
+ * current alerts, and the Bull Board UI.
  */
 export const adminRoutes: FastifyPluginAsync<AdminDeps> = async (
   app,
@@ -122,6 +150,14 @@ export const adminRoutes: FastifyPluginAsync<AdminDeps> = async (
     if (!params) return reply;
     const lead = await service.getLead(params.id);
     return lead ?? reply.code(404).send({ error: 'not_found' });
+  });
+
+  // Execution history on the workflow engine: runs, steps, attempts (ADR 0010).
+  app.get('/api/leads/:id/workflows', async (request, reply) => {
+    const params = parse(idParams, request.params, reply);
+    if (!params) return reply;
+    const history = await service.leadWorkflows(params.id);
+    return history ?? reply.code(404).send({ error: 'not_found' });
   });
 
   for (const action of ['pause', 'resume'] as const) {
@@ -151,6 +187,59 @@ export const adminRoutes: FastifyPluginAsync<AdminDeps> = async (
       }
     });
   }
+
+  // Workflow inspection (ADR 0011): runs, one run in full, metrics, recovery, run control.
+  app.get('/api/workflows', async (request, reply) => {
+    const filters = parse(workflowRunsQuery, request.query, reply);
+    if (!filters) return reply;
+    try {
+      return await service.listWorkflowRuns(filters);
+    } catch (err) {
+      if (err instanceof InvalidRunCursorError) {
+        return reply.code(400).send({ error: 'invalid_cursor' });
+      }
+      throw err;
+    }
+  });
+
+  app.get('/api/workflows/metrics', async (request, reply) => {
+    const query = parse(workflowMetricsQuery, request.query, reply);
+    if (!query) return reply;
+    return service.workflowMetrics(query.windowMinutes * 60_000);
+  });
+
+  app.get('/api/workflows/recovery', async () => service.workflowRecovery());
+
+  app.get('/api/workflows/:id', async (request, reply) => {
+    const params = parse(idParams, request.params, reply);
+    if (!params) return reply;
+    const detail = await service.workflowRun(params.id);
+    return detail ?? reply.code(404).send({ error: 'not_found' });
+  });
+
+  app.post('/api/workflows/:id/:action', async (request, reply) => {
+    const params = parse(workflowActionParams, request.params, reply);
+    if (!params) return reply;
+    const body = parse(workflowActionBody, request.body, reply);
+    if (reply.sent) return reply;
+    const outcome = await service.controlWorkflowRun(params.id, params.action, body?.reason);
+    switch (outcome.status) {
+      case 'not_found':
+        return reply.code(404).send({ error: 'not_found' });
+      case 'conflict':
+        return reply.code(409).send({
+          error: 'invalid_state',
+          message: `A ${outcome.current} run can't be ${params.action === 'retry' ? 'retried' : `${params.action}d`}`,
+          current: outcome.current,
+        });
+      default:
+        request.log.info(
+          { event: 'run.operator_action', runId: params.id, action: params.action, ...outcome },
+          `workflow run ${params.action}`,
+        );
+        return outcome;
+    }
+  });
 
   app.get('/api/queues', async () => ({ queues: await service.queueStats() }));
 

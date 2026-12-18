@@ -1,5 +1,5 @@
 import { asJson, isUniqueViolation, type Db } from '../db.js';
-import type { LeadStatus } from '../generated/prisma/client.js';
+import type { LeadStatus, Prisma } from '../generated/prisma/client.js';
 import type { JobQueue, LeadCapturedJob } from '../queue.js';
 import { scoreLead, type ScoreResult } from './engine.js';
 import type { ScoringRules } from './rules.js';
@@ -17,6 +17,77 @@ export type QualifyLead = (job: LeadCapturedJob) => Promise<QualifyResult | null
 // etc., a re-submission updates its score and tier but leaves the status alone.
 const PRE_CONTACT: LeadStatus[] = ['new', 'qualified', 'disqualified'];
 
+type Tx = Prisma.TransactionClient;
+
+/**
+ * Scores the lead for one capture inside `tx`: locks the lead, updates score, tier and (before
+ * contact) status, and writes the `scored` event (dedupe key `scored:<captured event>`).
+ * Returns null when the lead is gone. Throws a unique violation if that capture was already
+ * scored; callers that can't recover from an aborted transaction check `findScoredInTx` first.
+ */
+export async function scoreInTx(
+  tx: Tx,
+  rules: ScoringRules,
+  { leadId, capturedEventId }: { leadId: string; capturedEventId: string },
+): Promise<QualifyResult | null> {
+  const dedupeKey = `scored:${capturedEventId}`;
+  // Lock the lead so a concurrent capture (merge) or scoring can't interleave: whoever
+  // scores last reads the latest data.
+  await tx.$executeRaw`SELECT 1 FROM "Lead" WHERE id = ${leadId} FOR UPDATE`;
+  const lead = await tx.lead.findUnique({ where: { id: leadId } });
+  if (!lead) return null;
+
+  const scored = scoreLead(lead, rules);
+  const status: LeadStatus | undefined = PRE_CONTACT.includes(lead.status)
+    ? scored.tier === 'disqualified'
+      ? 'disqualified'
+      : 'qualified'
+    : undefined;
+
+  await tx.lead.update({
+    where: { id: leadId },
+    data: { score: scored.score, tier: scored.tier, status },
+  });
+  const event = await tx.leadEvent.create({
+    data: {
+      leadId,
+      type: 'scored',
+      dedupeKey,
+      payload: asJson({
+        ...scored,
+        capturedEventId,
+        previous: { score: lead.score, tier: lead.tier, status: lead.status },
+        status: status ?? lead.status,
+      }),
+    },
+  });
+  return { ...scored, leadId, eventId: event.id, duplicate: false };
+}
+
+/** The result of an earlier scoring of this capture, if any. */
+export async function findScoredInTx(
+  tx: Tx,
+  capturedEventId: string,
+): Promise<QualifyResult | null> {
+  const event = await tx.leadEvent.findUnique({
+    where: { dedupeKey: `scored:${capturedEventId}` },
+  });
+  return event ? resultOf(event) : null;
+}
+
+function resultOf(event: { id: string; leadId: string; payload: unknown }): QualifyResult {
+  const { score, tier, matchedRules, disqualifiedBy } = event.payload as ScoreResult;
+  return {
+    leadId: event.leadId,
+    eventId: event.id,
+    score,
+    tier,
+    matchedRules,
+    disqualifiedBy,
+    duplicate: true,
+  };
+}
+
 export function createQualifyLead(db: Db, queue: JobQueue, rules: ScoringRules): QualifyLead {
   async function findScored(dedupeKey: string) {
     return db.leadEvent.findUnique({ where: { dedupeKey } });
@@ -33,16 +104,7 @@ export function createQualifyLead(db: Db, queue: JobQueue, rules: ScoringRules):
   }
 
   async function duplicateOf(event: { id: string; leadId: string; payload: unknown }) {
-    const { score, tier, matchedRules, disqualifiedBy } = event.payload as ScoreResult;
-    const result: QualifyResult = {
-      leadId: event.leadId,
-      eventId: event.id,
-      score,
-      tier,
-      matchedRules,
-      disqualifiedBy,
-      duplicate: true,
-    };
+    const result = resultOf(event);
     // Re-enqueue in case the first attempt failed after the commit; the job id dedupes it.
     await enqueueNext(result);
     return result;
@@ -57,39 +119,7 @@ export function createQualifyLead(db: Db, queue: JobQueue, rules: ScoringRules):
 
     let result: QualifyResult | null;
     try {
-      result = await db.$transaction(async (tx) => {
-        // Lock the lead so a concurrent capture (merge) or scoring can't interleave: whoever
-        // scores last reads the latest data.
-        await tx.$executeRaw`SELECT 1 FROM "Lead" WHERE id = ${leadId} FOR UPDATE`;
-        const lead = await tx.lead.findUnique({ where: { id: leadId } });
-        if (!lead) return null;
-
-        const scored = scoreLead(lead, rules);
-        const status: LeadStatus | undefined = PRE_CONTACT.includes(lead.status)
-          ? scored.tier === 'disqualified'
-            ? 'disqualified'
-            : 'qualified'
-          : undefined;
-
-        await tx.lead.update({
-          where: { id: leadId },
-          data: { score: scored.score, tier: scored.tier, status },
-        });
-        const event = await tx.leadEvent.create({
-          data: {
-            leadId,
-            type: 'scored',
-            dedupeKey,
-            payload: asJson({
-              ...scored,
-              capturedEventId,
-              previous: { score: lead.score, tier: lead.tier, status: lead.status },
-              status: status ?? lead.status,
-            }),
-          },
-        });
-        return { ...scored, leadId, eventId: event.id, duplicate: false };
-      });
+      result = await db.$transaction((tx) => scoreInTx(tx, rules, { leadId, capturedEventId }));
     } catch (err) {
       if (isUniqueViolation(err)) {
         const winner = await findScored(dedupeKey);

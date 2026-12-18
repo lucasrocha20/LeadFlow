@@ -17,6 +17,12 @@ import {
 } from './crm/syncLead.js';
 import type { CrmAdapter } from './crm/types.js';
 import type { Db } from './db.js';
+import {
+  LEADFLOW_WORKFLOWS,
+  createLeadflowEngine,
+  leadflowStarters,
+  type FlowRuntime,
+} from './flows/leadflow.js';
 import { reconcileEnrollments } from './followup/enrollment.js';
 import { createRunFollowUpStep } from './followup/runStep.js';
 import { unsubscribeUrl } from './inbound/unsubscribe.js';
@@ -40,6 +46,10 @@ import {
   type SendMessageJob,
 } from './queue.js';
 import { connectionErrorLogger } from './startup.js';
+import { createBullmqWakeups } from './workflow/bullmqTransport.js';
+import { pruneFinishedRuns } from './workflow/inspect.js';
+import { createOutboxDispatcher } from './workflow/outbox.js';
+import { createWorkflowWorker } from './workflow/worker.js';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -68,6 +78,13 @@ export interface PipelineDeps {
   /** Periodic tasks; set `false` to only run them by hand (tests). */
   intervals?:
     { reconcileMs: number; crmSweepMs: number; alertsMs: number; retentionMs: number } | false;
+  /** Workflow engine worker tuning (tests run it faster). */
+  workflow?: {
+    poll?: { minMs: number; maxMs: number };
+    reaperIntervalMs?: number;
+    leaseMs?: number;
+    dispatchIntervalMs?: number;
+  };
 }
 
 /**
@@ -111,6 +128,59 @@ export function startPipeline(deps: PipelineDeps) {
     db,
     queue,
     quietHours: contactConfig.quietHours,
+  });
+
+  // The workflow engine (ADR 0010): always runs, so work started on it finishes whatever the
+  // mode; WORKFLOW_ENGINE only decides where new captures and CRM syncs start. BullMQ carries
+  // its wake-ups (step ids only); PostgreSQL holds the state, and the poller is authoritative.
+  const engineMode = config.WORKFLOW_ENGINE === 'engine';
+  const wakeups = createBullmqWakeups(deps.redis, {
+    prefix,
+    onError: onRedisError,
+    workerConnection: deps.workerConnection,
+  });
+  const dispatcher = createOutboxDispatcher({
+    db,
+    log: log.child({ component: 'outbox' }),
+    transport: wakeups,
+    runTypes: LEADFLOW_WORKFLOWS,
+    intervalMs: deps.workflow?.dispatchIntervalMs,
+  });
+  // Bound after the engine exists: the step handlers need it to start the next runs.
+  const runtime: { current?: FlowRuntime } = {};
+  const engine = createLeadflowEngine({
+    db,
+    log: log.child({ component: 'workflow' }),
+    runtime: () => runtime.current,
+    notify: dispatcher.nudge,
+    ...(deps.workflow?.leaseMs && { leaseMs: deps.workflow.leaseMs }),
+  });
+  runtime.current = {
+    db,
+    engine,
+    rules,
+    contactConfig,
+    adapters,
+    salesAlertEmail: config.SALES_ALERT_EMAIL,
+    followUpSequences: sequences,
+    unsubscribeUrl:
+      baseUrl && unsubscribeSecret
+        ? (leadId) => unsubscribeUrl(baseUrl, unsubscribeSecret, leadId)
+        : undefined,
+    syncLead,
+  };
+  const starters = leadflowStarters(engine);
+  const workflowWorker = createWorkflowWorker({
+    db,
+    engine,
+    log: log.child({ component: 'workflow' }),
+    wakeups,
+    dispatcher,
+    ...(deps.workflow?.poll && { poll: deps.workflow.poll }),
+    ...(deps.workflow?.reaperIntervalMs && { reaperIntervalMs: deps.workflow.reaperIntervalMs }),
+  });
+  const workflowStarted = workflowWorker.start().catch((err: unknown) => {
+    log.error({ err }, 'workflow worker failed to start');
   });
 
   function startWorker<T>(name: string, processor: Processor<T>, concurrency: number) {
@@ -250,7 +320,15 @@ export function startPipeline(deps: PipelineDeps) {
         syncDisqualified: crmConfig.syncDisqualified,
         now: deps.crmNow?.(),
       });
-      for (const leadId of leadIds) await queue.enqueueCrmSync({ leadId });
+      for (const leadId of leadIds) {
+        if (!engineMode) {
+          await queue.enqueueCrmSync({ leadId });
+          continue;
+        }
+        // Never two syncs of a lead at once: leave it to a legacy job still pending.
+        if (await queue.crmSyncPending(leadId)) continue;
+        await starters.startCrmSync(leadId);
+      }
       if (leadIds.length > 0) log.debug({ leads: leadIds.length }, 'crm sync queued');
       return leadIds.length;
     } catch (err) {
@@ -299,6 +377,22 @@ export function startPipeline(deps: PipelineDeps) {
     }
   }
 
+  /** Deletes finished workflow runs past WORKFLOW_RETENTION_DAYS (ADR 0011). */
+  async function pruneWorkflowRuns(now = new Date()) {
+    if (config.WORKFLOW_RETENTION_DAYS === 0) return 0;
+    try {
+      const cutoff = new Date(now.getTime() - config.WORKFLOW_RETENTION_DAYS * DAY);
+      const deleted = await pruneFinishedRuns(db, cutoff);
+      if (deleted > 0) {
+        log.info({ event: 'workflow.pruned', deleted, cutoff }, 'finished workflow runs pruned');
+      }
+      return deleted;
+    } catch (err) {
+      log.error({ err }, 'workflow run pruning failed');
+      return 0;
+    }
+  }
+
   const timers: NodeJS.Timeout[] = [];
   if (intervals) {
     void reconcile();
@@ -306,12 +400,14 @@ export function startPipeline(deps: PipelineDeps) {
     void crmSweep();
     void checkAlerts();
     void runRetention();
+    void pruneWorkflowRuns();
     timers.push(
       setInterval(() => void reconcile(), intervals.reconcileMs),
       setInterval(() => void reconcileLeads(), intervals.reconcileMs),
       setInterval(() => void crmSweep(), intervals.crmSweepMs),
       setInterval(() => void checkAlerts(), intervals.alertsMs),
       setInterval(() => void runRetention(), intervals.retentionMs),
+      setInterval(() => void pruneWorkflowRuns(), intervals.retentionMs),
     );
   }
 
@@ -326,6 +422,7 @@ export function startPipeline(deps: PipelineDeps) {
       crm: crm.provider,
       alertWebhook: Boolean(sendAlert),
       retentionDays: config.DATA_RETENTION_DAYS ?? null,
+      workflowEngine: config.WORKFLOW_ENGINE,
     },
     'worker started',
   );
@@ -333,16 +430,24 @@ export function startPipeline(deps: PipelineDeps) {
   return {
     queue,
     monitor,
+    /** The workflow engine and its worker (tests drive and inspect them). */
+    engine,
+    workflowWorker,
+    starters,
     reconcile,
     reconcileLeads,
     crmSweep,
     checkAlerts,
     runRetention,
+    pruneWorkflowRuns,
     async close() {
       for (const timer of timers) clearInterval(timer);
       deps.redis.off('ready', onReady);
       deps.workerConnection.off('ready', onReady);
+      await workflowStarted;
+      await workflowWorker.stop();
       await Promise.all(workers.map((w) => w.close()));
+      await wakeups.close();
       await queue.close();
       await monitor.close();
     },

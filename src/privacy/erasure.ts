@@ -3,6 +3,7 @@ import type { CrmAdapter } from '../crm/types.js';
 import type { Db } from '../db.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { addressHashes, suppress } from './suppression.js';
+import { LEAD_SUBJECT } from '../flows/names.js';
 
 /** A data subject, by normalized address (lowercased email, E.164 phone). */
 export interface Subject {
@@ -116,7 +117,14 @@ export async function eraseLeads(
             'opted_out',
           );
 
-    const { count } = await tx.lead.deleteMany({ where: { id: { in: found.map((l) => l.id) } } });
+    const erasedIds = found.map((l) => l.id);
+    // Their workflow runs too (ADR 0008): steps, attempts and outbox rows cascade. Runs carry
+    // ids only, but their history is about the person. A step still in flight loses its run and
+    // is fenced out.
+    await tx.workflowRun.deleteMany({
+      where: { subjectType: LEAD_SUBJECT, subjectId: { in: erasedIds } },
+    });
+    const { count } = await tx.lead.deleteMany({ where: { id: { in: erasedIds } } });
     if (count > 0 || reason === 'request') {
       await tx.erasure.create({
         data: {

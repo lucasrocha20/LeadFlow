@@ -1,246 +1,673 @@
-# PLAN.md — LeadFlow: Lead Follow-up Automation
+# LeadFlow — Durable Workflow Engine
 
-Automatically capture, qualify and follow up on leads by connecting forms, a CRM, messaging (WhatsApp/SMS) and email.
+## Project Objective
 
-## Meridian scope: Reliable Event-Driven Processing Under Failures
+Evolve LeadFlow into a reliable workflow orchestration platform powered by an independently implemented Durable Workflow Engine.
 
-For the Meridian evaluation, LeadFlow is presented as a **deterministic, event-driven processing system**. Its central engineering challenge is **Reliable Event-Driven Processing Under Failures**: it must process incoming events reliably despite duplicate submissions, worker interruptions, temporary infrastructure failures, retries and inconsistent processing states. Lead follow-up is the domain. Reliability is the engineering subject.
+The engine must manage persistent workflow execution, scheduling, state transitions, worker coordination, retries, idempotency, and crash recovery.
 
-**What this is not.** LeadFlow is not an AI product.
-- No AI/ML model development, training, testing, inference or serving is in scope, and none exists in the code.
-- Scoring is rule-based and explainable (`config/scoring.json`).
-- The earlier LLM-assisted qualification idea and "multiple AI providers" are **OUT OF SCOPE FOR MERIDIAN** (see Phase 2 and "Avoid in version 1" below).
+The primary engineering challenge is ensuring reliable execution despite duplicate events, concurrent workers, process crashes, and temporary infrastructure failures.
 
-The table below separates what is **implemented** (verified in the code and covered by tests) from what is **planned**. Planned items are not claimed to exist. Every acceptance criterion is measurable by a test or a command. The detailed evidence is in `docs/meridian/MERIDIAN_READINESS_AUDIT.md` §3.
+## Development Rules
 
-| # | Milestone | Implemented today (evidence) | Planned | Acceptance criteria (measurable) |
-| --- | --- | --- | --- | --- |
-| 1 | **Reliable event ingestion** | Signed webhooks verified against the raw body; Zod validation (401/400/404/413); capture in one transaction serialized per person by advisory locks; raw payload kept on the `captured` event (`src/routes/webhooks.ts`, `src/capture/captureLead.ts`) | — | 10 identical concurrent submissions give exactly 1 lead and 1 `captured` event; an invalid request persists and enqueues nothing; a database failure mid-capture leaves no partial lead (`test/e2e/resilience.test.ts`, passing) |
-| 2 | **Idempotent event processing** | A unique `LeadEvent.dedupeKey` per stage; job ids = event ids; the send checks `message_sent` before calling the provider (`prisma/schema.prisma`, `src/queue.ts`, `src/contact/sendMessage.ts`) | Close the remaining window: write a send-intent record before the provider call, so a crash after the provider accepted a message never leads to a second call | A redelivered job (new id, same data) adds 0 events and 0 provider calls (passing). **Planned:** with a database failure injected after the provider accepted a message, the provider is called exactly once (`resilience.test.ts` "provider accepted" changes from asserting 2 calls to 1) |
-| 3 | **Queue and worker orchestration** | 5 work queues + a CRM dead-letter queue with per-queue concurrency; the API only enqueues; the worker is a separate process (`src/queue.ts`, `src/pipeline.ts`) | An explicit lead-state machine: allowed status transitions declared in one place and enforced, with an event for each transition | 2 independent worker sets × 20 leads: each lead processed exactly once (passing). **Planned:** a test enumerates every transition; disallowed ones are rejected and leave the state unchanged |
-| 4 | **Retry and failure management** | Bounded exponential retries per queue (5 / 6 / 8 attempts); permanent errors skip retries; CRM rate limits pause the queue; `message_failed` recorded only when final (`src/queue.ts`, `src/contact/sendMessage.ts`, `src/crm/syncLead.ts`) | Record the failure reason durably for **every** stage, not only sends and CRM | A temporary failure succeeds on a later attempt with no failure event; a permanent failure is attempted once and recorded (`test/e2e/dry-run.test.ts`, `test/db/contact.test.ts`, passing). **Planned:** each stage's final failure leaves a PostgreSQL record with its reason |
-| 5 | **Dead Letter Queue handling** | For CRM sync: dead-letter after a permanent error or the last attempt, skipped by sweeps, requeue by CLI or admin API, alert (`src/crm/syncLead.ts`, `scripts/crm-requeue.ts`) | A durable dead-letter record for all five work queues, listed and requeued through the admin API, with an alert | CRM: dead-letter → requeue → synced (`resilience.test.ts`, passing). **Planned:** a forced permanent failure in each queue appears in the dead-letter listing with its reason after BullMQ's 7-day retention; requeueing processes it exactly once |
-| 6 | **Worker recovery** | Graceful shutdown finishes in-flight jobs within `SHUTDOWN_TIMEOUT_MS`; stalled jobs of a killed worker are recovered by another worker (BullMQ defaults); startup checks (`src/startup.ts`) | Configurable lock and stalled-check intervals; measured recovery time | SIGTERM: in-flight sends complete, exit 0. SIGKILL: jobs recovered and sent exactly once, measured ~60 s (`test/e2e/crash-recovery.test.ts`, passing). **Planned:** recovery happens within the configured bound, asserted by the test |
-| 7 | **Event reconciliation** | Follow-up schedules rebuilt from `Enrollment.nextRunAt`; CRM backlog derived from each lead's event cursor (`src/followup/enrollment.ts`, `src/crm/syncLead.ts`). **Stranded leads (implemented):** captured-but-never-scored and qualified-but-never-contacted leads are re-enqueued under their original job ids at startup and every 10 min (`src/reconcileLeads.ts`, `src/pipeline.ts`) | A "stuck leads" alert | After the Redis queue data is deleted mid-pipeline, the lead is contacted exactly once; repeated reconciliation adds no events and no provider calls (`test/e2e/reconciliation.test.ts`, passing); stuck/not-stuck rules (`test/db/reconcile-leads.test.ts`, passing); follow-up reconcile idempotent (`test/db/followup.test.ts`, passing) |
-| 8 | **Audit history and observability** | Append-only `LeadEvent` (no code updates or deletes events); lead timeline API, funnel metrics, alerts, Bull Board, `/health/ready` (`src/admin/`, `src/routes/admin.ts`) | A metrics endpoint (queue depth, job outcomes and durations per queue) and a processing-status summary | The 14-step workflow test asserts the exact event order and unique dedupe keys (`test/e2e/workflow.test.ts`, passing). **Planned:** a test scrapes the metrics endpoint during an E2E run and sees the counters change; no personal data in any metric label |
-
-All milestones run locally without Docker, cloud services, production accounts or external APIs: dry-run providers, `OFFLINE_MODE`, and local PostgreSQL and Redis (`docs/meridian/OFFLINE_INSTALL.md`, `docs/meridian/DRY_RUN_MODE.md`).
-
-## Pipeline
-
-```
-Lead
- ↓
-Automatic capture      → form/webhook arrives and becomes a lead record
- ↓
-Qualification          → score it and put it in a tier (hot / warm / cold / disqualified)
- ↓
-Immediate contact      → first message within minutes, on a channel picked by tier
- ↓
-Scheduled follow-up    → timed series of messages that stops when the lead replies
- ↓
-CRM update             → every event is synced to the CRM (contact, stage, activity log)
-```
-
-## Proposed stack
-
-The repo's `.gitignore` points to Node.js, so this plan assumes the choices below. Confirm them before scaffolding.
-
-| Concern          | Choice                    | Why                                                   |
-| ---------------- | ------------------------- | ----------------------------------------------------- |
-| Language/runtime | TypeScript on Node.js LTS | Types across integration payloads                     |
-| HTTP server      | Fastify                   | Fast, schema-validated webhooks                       |
-| Database         | PostgreSQL + Prisma       | Leads, events, sequences, audit trail                 |
-| Queue/scheduler  | Redis + BullMQ            | Delayed jobs for follow-ups, retries                  |
-| Validation       | Zod                       | Normalize payloads that differ between form providers |
-| Tests            | Vitest                    | Fast, TS-native                                       |
-| Local infra      | Docker Compose            | Postgres + Redis                                      |
-
-Every external platform sits behind an **adapter interface**, so providers can be swapped without touching the pipeline:
-
-- **Forms:** website form, Typeform, Google Forms, Meta Lead Ads (webhooks)
-- **CRM:** HubSpot or Pipedrive (start with one)
-- **Messaging:** WhatsApp Cloud API or Twilio (WhatsApp/SMS)
-- **Email:** Resend or SendGrid
-
-## Architecture
-
-```
-[Form providers] --webhook--> [Capture API] --> [DB: leads, events]
-                                   |
-                                   v
-                          [Queue: lead.captured]
-                                   |
-                                   v
-                          [Qualification worker] --> score + tier
-                                   |
-                                   v
-                          [Contact worker] --> Messaging / Email adapters
-                                   |
-                                   v
-                          [Follow-up scheduler] --delayed jobs--> [Contact worker]
-                                   |
-         (every step emits an event) v
-                          [CRM sync worker] --> CRM adapter
-
-[Inbound replies (WhatsApp/email webhooks)] --> stop the sequence, mark lead "engaged", notify the rep
-```
-
-Design rules:
-
-- **Event-driven:** each stage publishes a job for the next one, so stages stay independent and can be retried on their own.
-- **Idempotent:** every inbound webhook has a dedupe key (provider + external id). Jobs can safely run more than once.
-- **Append-only `lead_events` table:** this is the audit trail and the source for CRM activity sync.
-- **Config over code:** scoring rules and follow-up sequences are stored as data (JSON/DB), not hardcoded.
-
-## Data model (initial)
-
-- `Lead` — id, name, email, phone, source, raw payload, score, tier, status (`new | contacted | engaged | qualified | disqualified | converted | unresponsive`), crmId, consent flags, timestamps
-- `LeadEvent` — leadId, type (`captured | scored | message_sent | message_failed | reply_received | crm_synced | …`), channel, payload, createdAt
-- `Sequence` / `SequenceStep` — tier, step order, delay, channel, template id
-- `Enrollment` — leadId, sequenceId, current step, status (`active | stopped | completed`), next run time
-- `Template` — channel, name, body with variables (`{{firstName}}`, …)
+- [ ] Preserve existing LeadFlow functionality.
+- [ ] Inspect the existing architecture before changing code.
+- [ ] Reuse existing infrastructure whenever appropriate.
+- [ ] Do not replace the existing stack without a documented technical reason.
+- [ ] The workflow engine must own its execution state and orchestration logic.
+- [ ] BullMQ may be used for job transport, but not as a replacement for the custom workflow engine.
+- [ ] PostgreSQL must be the source of truth for workflow execution state.
+- [ ] Redis must not be the only source of persistent workflow state.
+- [ ] Every implementation phase must include automated tests.
+- [ ] Never mark a task complete without implementation and verification.
+- [ ] Update this file after every completed task.
+- [ ] Do not implement multiple phases simultaneously.
+- [ ] Never claim exactly-once external delivery without a verifiable guarantee.
+- [ ] Do not introduce an LLM or AI model as part of the product.
 
 ---
 
-## Avoid in version 1:
-- Microservices.
-- Multi-tenancy.
-- Complex authentication.
-- Event sourcing.
-- Full DDD architecture.
-- Separate frontend/backend monorepo.
-- Advanced observability.
-- Multiple AI providers from the beginning. **OUT OF SCOPE FOR MERIDIAN:** no AI provider is used, or planned, in the Meridian scope.
-- Overengeneering
+# PHASE 0 — Repository Assessment
 
-## Implementation steps
+### Objective
+Understand the existing LeadFlow implementation and identify the safest integration strategy.
 
-### Phase 0 — Project setup ✅ (done 2026-09-22)
+### Tasks
 
-1. Initialize the TypeScript project (`package.json`, `tsconfig`, ESLint, Prettier, Vitest).
-2. Add `docker-compose.yml` with Postgres and Redis. Add `.env.example` covering every provider credential.
-3. Set up Prisma with the initial schema and first migration.
-4. Build the Fastify app skeleton: `/health`, structured logging (pino), config loading validated with Zod.
-5. Add a CI workflow that runs lint, typecheck and tests.
+- [x] Inspect the complete repository structure.
+- [x] Identify backend architecture and application modules.
+- [x] Inspect database schema and Prisma models.
+- [x] Inspect existing BullMQ queues and workers.
+- [x] Identify existing retry and idempotency mechanisms.
+- [x] Inspect lead capture and scoring workflows.
+- [x] Inspect email, WhatsApp, and HubSpot integrations.
+- [x] Identify existing tests and test infrastructure.
+- [x] Run the existing test suite.
+- [x] Record existing failures and technical debt.
+- [x] Identify components that can be reused.
+- [x] Document architectural gaps.
 
-**Done when:** `docker compose up` plus the dev server starts, `/health` returns 200, and CI is green.
+### Deliverables
+- Repository assessment.
+- Existing architecture diagram.
+- Technical gap analysis.
+- Proposed implementation strategy.
 
-### Phase 1 — Automatic capture ✅ (done 2026-09-23)
+### Status: ✅ Complete (2026-12-17, commit `aa9af17`)
 
-1. `POST /webhooks/forms/:provider` endpoint with a signature/secret check for each provider.
-2. `FormAdapter` interface: `verify(req)` and `normalize(payload) → LeadInput`.
-3. Implement the first adapters: a generic website form and one provider (e.g. Typeform).
-4. Normalize data: trim/lowercase email, convert phone to E.164, split names, record source/UTM.
-5. Deduplicate: match on email/phone and merge into the existing lead instead of creating a duplicate.
-6. Save the `Lead` plus a `captured` event, reply 200 quickly, and enqueue `lead.captured`.
+Assessment: `docs/architecture/assessment.md` (structure, architecture diagram, modules, queues,
+integrations, gap analysis G1–G9, reusable components, strategy, risks).
 
-**Done when:** a sample webhook creates exactly one lead (even when replayed), and a job is enqueued.
+Baseline verification (Node 24.20.0, Compose Postgres + Redis):
 
-Implementation notes:
+- `npx prisma validate`, `npm run lint`, `format:check`, `typecheck`, `build`, `doctor`: pass
+- `npm test`: 27 files, 315 tests passed
+- `vitest run --project integration`: 11 files, 100 tests passed
+- `vitest run --project e2e`: 6 files, 16 tests passed
 
-- Providers: `website` (shared secret in `X-Webhook-Secret`) and `typeform` (HMAC in `Typeform-Signature`). A provider is enabled only when its secret env var is set; otherwise its URL returns 404.
-- Idempotency: the `captured` event stores `dedupeKey = <source>:<externalId>` (unique). Typeform uses the response token. The website form uses `submissionId`, or a hash of the payload when that's missing. A replay returns 200 with `duplicate: true` and writes nothing.
-- Merge policy: match on email or phone (oldest lead wins) and fill blanks only. First-touch UTM wins, answers (`Lead.fields`) are merged with the newest winning, and consent stays once given. Each submission's raw payload is kept on its `captured` event. Advisory locks on email/phone serialize concurrent captures of the same person.
-- Queue: the job id is the `captured` event id. If enqueueing fails after the commit, the webhook returns 500, and the provider's retry hits the dedupe path, which enqueues the job again.
+No existing failures. Key gap found: a `lead.captured`/`lead.qualified` job that exhausts its
+5 attempts (≈15 s) stays failed in Redis for 7 days and blocks the stranded-lead reconcile.
 
-### Phase 2 — Qualification ✅ (done 2026-09-23; the LLM pass is OUT OF SCOPE FOR MERIDIAN)
-
-1. Rule-based scoring engine that reads JSON rules (e.g. budget field, company size, source, valid phone, business email vs. free email).
-2. Map score to tier: hot / warm / cold / disqualified (thresholds come from config).
-3. Hard disqualifiers: invalid contact data, spam patterns, blocked domains, missing consent.
-4. Save the score and tier with a `scored` event, then enqueue `lead.qualified`.
-5. ~~_(Optional, later)_ an LLM-assisted pass to classify free-text answers such as intent or urgency.~~ **OUT OF SCOPE FOR MERIDIAN.** Not implemented and not planned; qualification stays rule-based.
-
-**Done when:** unit tests cover each rule, and fixture leads land in the expected tiers.
-
-Implementation notes:
-
-- The rules live in `config/scoring.json` (path set by `SCORING_RULES_PATH`) and are validated with Zod when the worker starts. Conditions are `{ fact, op, value }` with `eq | in | gt | gte | lt | lte | exists | matches`, combined with `all` / `any` / `not`. Facts are the lead's columns (`fields.<name>` and `utm.<key>` reach inside the JSON) plus the derived `emailDomain`, `emailType` (business / free / none) and `text` (for spam patterns). Rule points add up. `tiers.hot` / `tiers.warm` are the minimum scores, and any matching disqualifier gives the `disqualified` tier.
-- The worker (`src/worker.ts`, a separate process) consumes `lead.captured`. Scoring is idempotent per capture (`dedupeKey = scored:<captured event id>`), and each new submission from a merged lead is scored again. Status moves only between `new`, `qualified` and `disqualified`. A lead that has moved past those (contacted, engaged, opted out, …) keeps its status, but its score and tier still update.
-- `lead.qualified` is enqueued only for hot/warm/cold leads (job id = scored event id).
-- **For Phase 3:** a re-submission enqueues `lead.qualified` again. The contact worker must therefore only act on leads whose status is still `qualified`, and must check consent per channel.
-
-### Phase 3 — Immediate contact ✅ (done 2026-09-23, dry-run verified; real providers untested)
-
-1. `MessagingAdapter` (WhatsApp/SMS) and `EmailAdapter` interfaces: `send(to, template, vars) → externalId`.
-2. Implement the first providers (e.g. WhatsApp Cloud API + Resend). Include a **dry-run/console adapter** for development.
-3. Template rendering with variables. Use approved WhatsApp templates for the first contact.
-4. Channel strategy by tier: hot → WhatsApp + email right away and alert the sales rep; warm → email + WhatsApp; cold → email only.
-5. Respect consent, opt-outs and quiet hours (lead's timezone).
-6. Retry with backoff when a send fails, and record `message_sent` or `message_failed`.
-
-**Done when:** a qualified lead gets its first message within about 1 minute (dry-run in dev, real sandbox in staging).
-
-Implementation notes:
-
-- Providers: WhatsApp Cloud API (`MESSAGING_PROVIDER=whatsapp`), Resend (`EMAIL_PROVIDER=resend`) and `dry-run` (the default, which logs the rendered message). They are called with plain `fetch`, with no SDKs. Twilio/SMS and SendGrid are not implemented; SMS has no provider, so the planner skips it.
-- Templates live in the `Template` table (`npm run db:seed` creates the defaults) and use `{{var}}` / `{{var|fallback}}`. A variable with no value and no fallback fails the message permanently. WhatsApp always sends the approved template by `name` + `locale`, and the variables in `body` fill its parameters in order.
-- The channel strategy and quiet hours live in `config/contact.json` (`CONTACT_CONFIG_PATH`). The worker refuses to start if a template it references is missing from the database.
-- Flow: `lead.qualified` → the planner picks messages by the lead's **current** tier, status (`qualified`/`contacted`), consent and address, then enqueues one `message.send` job per message. Quiet hours apply to WhatsApp/SMS as a job delay, in the lead's time zone (or the default one). Email goes out right away. `SALES_ALERT_EMAIL` gets an email alert for hot leads (`rep_notified` event).
-- Idempotency: each channel gets at most one first contact per lead (`first-contact:<lead>:<channel>`), and each lead at most one rep alert (`rep-alert:<lead>`). A re-qualification to a higher tier only adds the channels not contacted yet. The send job re-checks eligibility when it runs, since the lead may have opted out during quiet hours.
-- Retries: 6 attempts with exponential backoff (5s…80s). 429/5xx/network errors are retried. Other 4xx errors, a missing template and missing variables are permanent (BullMQ `UnrecoverableError`). `message_failed` is recorded once, when the failure is permanent or on the last attempt. The first successful lead message moves `qualified` → `contacted`.
-- Known gap: if the process dies after the provider accepted a message but before the event is written, the retry sends it again. Resend dedupes this with the `Idempotency-Key`; WhatsApp has no equivalent.
-
-### Phase 4 — Scheduled follow-up ✅ (done 2026-09-23; re-engagement sequence not done)
-
-1. Sequence definitions per tier (e.g. hot: +1h, +1d, +3d; warm: +1d, +3d, +7d; cold: +3d, +7d, +14d).
-2. Enroll the lead after first contact. Each step is a BullMQ delayed job, and `Enrollment.nextRunAt` is saved so the schedule survives a restart.
-3. Inbound reply webhooks (WhatsApp, email) → match to the lead → **stop the sequence**, set status `engaged`, notify the rep.
-4. Handle opt-outs ("STOP", unsubscribe link) → stop everything and mark `do_not_contact`.
-5. When the sequence ends with no reply → status `unresponsive`, with an optional long-term re-engagement sequence.
-
-**Done when:** a lead that never replies gets all steps on time, and a lead that replies gets nothing further.
-
-Implementation notes:
-
-- Sequences live in the database (`npm run db:seed` creates `hot_follow_up`, `warm_follow_up` and `cold_follow_up` with the plan's timings). `config/contact.json` names each tier's sequence (`followUpSequence`). `SequenceStep.offsetMinutes` counts from enrollment. `Sequence.finalWaitMinutes` is how long to wait after the last step before marking the lead `unresponsive`.
-- Enrollment happens in the same transaction as the first successful first contact (the `qualified` → `contacted` transition), so a lead is enrolled once. Each step is a `followup.step` delayed job (id = enrollment + step + due time). It queues the step's message through `message.send` (quiet hours apply, and consent/status are re-checked at send time) and schedules the next step. After downtime, the planned gap between steps is kept instead of sending overdue steps back to back.
-- `Enrollment.nextRunAt` is the source of truth. The worker re-enqueues due-soon steps at startup and every 10 minutes, so lost Redis jobs are rebuilt (verified by wiping Redis).
-- Replies: `POST /webhooks/replies/whatsapp` (Meta signature `X-Hub-Signature-256` using `WHATSAPP_APP_SECRET`; `GET` answers the verify-token handshake) and `POST /webhooks/replies/email` (generic JSON `{from, subject?, text?, messageId?}` + `X-Webhook-Secret`, for whichever inbound-mail service relays it). A reply is matched to the oldest lead with that phone/email. It records `reply_received`, stops sequences, sets `engaged` and alerts the rep once (`rep_alert_reply`). Idempotent per provider message id.
-- Opt-outs: a reply whose first line or subject is exactly a keyword from `contact.json` (`STOP`, `SAIR`, …, ignoring case, accents and punctuation), or the unsubscribe link, sets `do_not_contact`, records `opted_out` and stops sequences. Queued messages are dropped at send time. Links are `/unsubscribe?lead=…&token=<HMAC>` (`PUBLIC_BASE_URL` + `UNSUBSCRIBE_SECRET`, template var `{{unsubscribeUrl}}`). GET shows a confirmation button and POST unsubscribes, which also serves RFC 8058 one-click. Resend emails get `List-Unsubscribe` headers. Rep alerts never get the link.
-- Not done / known limits: the optional long-term re-engagement sequence. A lead re-qualified to a higher tier stays in its original sequence. An `unresponsive` lead that submits a form again is re-scored but not contacted again. WhatsApp delivery statuses are ignored. Email replies need a relay into the generic format (no provider-specific inbound adapter yet).
-
-### Phase 5 — CRM update ✅ (done 2026-09-23, dry-run verified; HubSpot API untested against a real portal)
-
-1. `CrmAdapter` interface: `upsertContact`, `updateStage`, `logActivity`, `assignOwner`.
-2. Implement the first CRM (HubSpot or Pipedrive). Map LeadFlow status to CRM pipeline stages.
-3. A CRM sync worker reads `lead_events`, pushes each one as an activity/note, and updates the stage.
-4. Handle rate limits, retries, and a dead-letter queue for failed syncs.
-5. _(Optional)_ a CRM → LeadFlow webhook so that when a rep changes the stage (e.g. "won"), the sequence stops.
-
-**Done when:** every lead shows up in the CRM with the right stage and a complete activity timeline.
-
-Implementation notes:
-
-- CRM: HubSpot (`CRM_PROVIDER=hubspot`, private app token) plus `dry-run`. `CrmAdapter` has `upsertContact` (by stored id, then email; phone-only leads are created), `updateStage` (contact properties), `logActivity` (a note associated with the contact) and `assignOwner` (`hubspot_owner_id`, per tier, on creation).
-- `config/crm.json`: `stages` maps every LeadFlow status to CRM properties (`hs_lead_status`, `lifecyclestage`); `owners` per tier; `syncDisqualified`; `inbound` rules for CRM → LeadFlow. HubSpot won't move `lifecyclestage` backwards, so the default mapping only moves it forward.
-- The sync is pull-based: every 30s the worker finds leads with events past their cursor (`Lead.crmSyncedThrough` / `crmSyncedEventId`, since events are append-only) and queues one `crm.sync` job per lead (concurrency 1). The job upserts the contact, sets the stage from the current status, and pushes each new event as a note, advancing the cursor after each one. Events younger than 10s are held back, because `createdAt` is the transaction's start time and a slow transaction could otherwise commit behind the cursor.
-- Resilience: requests are throttled to 90 per 10s. A 429 pauses the queue (`worker.rateLimit`) without using up an attempt. 5xx/network errors are retried with exponential backoff (8 attempts, about 4 hours). Other 4xx errors, or the last attempt, dead-letter the lead: `crmSyncFailedAt`/`crmSyncError` are set, a `crm_sync_failed` event is recorded, and an entry goes to the `crm.sync.dead` queue. The sweep skips the lead until `npm run crm:requeue [leadId…]`. A contact deleted in HubSpot (404) is recreated.
-- CRM → LeadFlow (done): `POST /webhooks/crm/hubspot` (v3 signature using `HUBSPOT_CLIENT_SECRET` over `PUBLIC_BASE_URL` + path, requests older than 5 min rejected). `contact.propertyChange` events matching an `inbound` rule set the lead's status (default `lifecyclestage=customer` → `converted`), record `status_changed` and stop the follow-up.
-- Known limits: a note can be duplicated if the process dies between HubSpot accepting it and the cursor update (at-least-once). A phone-only contact can be duplicated the same way on creation. The throttle is per worker process. Events that share a transaction have the same timestamp, so their order in the CRM is arbitrary.
-
-### Phase 6 — Operations and visibility ✅ (done 2026-09-23)
-
-1. Admin endpoints (or a small dashboard): list and filter leads, view one lead's timeline, pause/resume an enrollment, requeue failed jobs.
-2. Metrics: time-to-first-contact, reply rate per sequence step, conversion by source/tier, failed sends.
-3. Alerts for queue backlog, provider errors and failed CRM syncs.
-4. Queue UI (Bull Board) protected by auth.
-
-### Phase 7 — Hardening and launch ✅ (done 2026-09-23; steps 4–5 need a hosting target and the pilot itself — see docs/deploy.md)
-
-1. Security: verify webhook signatures, keep secrets in the environment/secret manager, rate-limit public endpoints.
-2. Compliance: store consent (LGPD/GDPR), respect opt-outs across channels, data retention and deletion endpoint.
-3. End-to-end tests: from form webhook through to the CRM, using sandbox/dry-run adapters.
-4. Deploy (API + workers as separate processes, managed Postgres/Redis) and a staging environment wired to provider sandboxes.
-5. Pilot with one form source and one CRM pipeline, then add more providers.
+### Completion criteria
+Existing functionality and architectural constraints are documented. Baseline tests have been executed and their results recorded.
 
 ---
 
-## Open decisions
+# PHASE 1 — Workflow Engine Architecture
 
-- ~~Which CRM goes first (HubSpot vs. Pipedrive vs. other)?~~ HubSpot (Phase 5).
-- Which messaging provider (WhatsApp Cloud API directly vs. Twilio)? _Phase 3 implemented WhatsApp Cloud API + Resend behind adapters; confirm before going live._
-- Which form sources matter at launch?
-- Is a UI needed in v1, or are CRM + admin endpoints enough?
-- Hosting target (e.g. Fly.io, Railway, AWS, GCP)? _Phase 7 ships a platform-neutral Docker image (API, worker, release step) and a runbook in `docs/deploy.md`; the platform is still to be chosen._
+### Objective
+Design an independent workflow orchestration engine.
+
+### Tasks
+
+- [x] Define workflow lifecycle and states.
+- [x] Define valid state transitions.
+- [x] Define workflow execution model.
+- [x] Design workflow persistence schema.
+- [x] Design workflow step persistence schema.
+- [x] Design execution attempt tracking.
+- [x] Design worker lease mechanism.
+- [x] Design scheduler responsibilities.
+- [x] Design retry and backoff policies.
+- [x] Design idempotency strategy.
+- [x] Design transactional outbox.
+- [x] Define concurrency guarantees.
+- [x] Define crash recovery behavior.
+- [x] Document architectural trade-offs.
+- [x] Create architecture decision records.
+
+### Deliverables
+- Workflow engine architecture document.
+- State machine diagram.
+- Database schema proposal.
+- Reliability design.
+- Architecture decision records.
+
+### Status: ✅ Complete (2026-12-18)
+
+Design only; no engine code yet. Documents in `docs/architecture/`:
+
+| Task | Where |
+|---|---|
+| Lifecycle, states, transitions | `state-machine.md` §1–§4 (run, step, attempt; diagrams; enforcement) |
+| Execution model | `workflow-engine.md` §3 (continuation steps, `perform`/`commit` handler contract) |
+| Run, step, attempt schema | `workflow-engine.md` §4; `proposal/engine.prisma`, `generated.sql`, `extras.sql` |
+| Worker leases | `workflow-engine.md` §5 (claim SQL, heartbeat, fencing, expiry, release) |
+| Scheduler | `workflow-engine.md` §7 (poller, BullMQ consumer, reaper, dispatcher, registry) |
+| Retry and backoff | `reliability.md` §1 |
+| Idempotency | `reliability.md` §2 (six layers) |
+| Transactional outbox | `reliability.md` §3 |
+| Concurrency guarantees | `workflow-engine.md` §6 (incl. lock order); `reliability.md` §4 (R1–R7) |
+| Crash recovery | `reliability.md` §5 (C1–C12) |
+| Trade-offs | `workflow-engine.md` §10 |
+| ADRs | `adr/0001`–`0008` |
+
+Verification: `node --env-file=.env docs/architecture/proposal/check-proposal.mjs` applies the
+proposed schema in a throwaway schema of `leadflow_test` and exercises it: **22/22 PASS**, schema
+dropped (2026-12-18, PostgreSQL 17). Covers idempotent run/step creation, disjoint concurrent
+claims, fencing, lease expiry + reclaim, attempt history, transition triggers, CHECKs, singleton
+runs, outbox batches, cascade. `npm run lint` and `format:check` pass; links between the docs
+resolve. Not verified yet (later phases): throughput, database restarts, the handler contract
+end to end.
+
+### Completion criteria
+All workflow states, transitions, persistence requirements, concurrency rules, and recovery scenarios are documented before implementation.
+
+---
+
+# PHASE 2 — Workflow Core
+
+### Objective
+Implement the custom workflow engine core.
+
+### Tasks
+
+- [x] Create workflow domain entities.
+- [x] Implement workflow repository.
+- [x] Implement workflow creation.
+- [x] Implement workflow retrieval.
+- [x] Implement workflow state transitions.
+- [x] Implement workflow step registration.
+- [x] Implement step execution tracking.
+- [x] Implement execution attempt history.
+- [x] Implement transactional state updates.
+- [x] Prevent invalid state transitions.
+- [x] Implement workflow cancellation.
+- [x] Implement workflow completion.
+- [x] Implement workflow failure handling.
+- [x] Add unit tests for domain logic.
+- [x] Add integration tests for persistence.
+
+### Deliverables
+- Custom workflow core.
+- Database migrations.
+- Repository implementation.
+- Automated test coverage.
+
+### Status: ✅ Complete (2026-12-18)
+
+| Task | Implementation | Verified by |
+|---|---|---|
+| Domain entities | `src/workflow/transitions.ts` (states, transition tables, `settledRunState`), `src/workflow/types.ts` (definitions, handler contract, lease) | `test/workflow-transitions.test.ts` |
+| Repository | `src/workflow/repository.ts` (conditional, fenced writes; claim-by-id in one SQL statement) | `test/db/workflow-core.test.ts` |
+| Creation / retrieval | `engine.start` (idempotent per type + key, singleton key, inside the caller's transaction), `getRun`, `findRun` | concurrent starts → 1 run; rollback → no run |
+| State transitions / invalid ones prevented | `cancel`, `pause`, `resume`, `retry`; code table + migration triggers + CHECKs | 25 run + 25 step pairs against the real triggers; mutation check (removing one code entry fails exactly that pair) |
+| Step registration | first steps at start, continuations at commit, `(runId, key)` dedupe | fan-in registers `join` once |
+| Execution tracking / attempt history | `executeStep`: lease (version, owner, expiry) → `perform` → fenced `commit`; `StepAttempt` per claim, immutable once finished | race of two executors → 1 perform, 1 attempt; retry history `[1 permanent_error, 2 succeeded]` |
+| Transactional state updates | business writes + step completion + continuations + run settlement in one transaction; lease loss rolls back all of it | fencing test: business write rolled back, step stays leased |
+| Cancellation / completion / failure | pending steps cancelled; in-flight step completes, continuations dropped; run completes when no step is left; `fail_run` / `continue`, `onFailed` hook in the failing transaction | dedicated tests |
+
+Migration `prisma/migrations/20261218120000_workflow_core` (3 tables, 3 enums, partial indexes via the
+`partialIndexes` preview feature, CHECKs, transition triggers). Corrections to the Phase 1 design
+found while implementing, reflected in `docs/architecture/`: `paused → failed` is allowed (a
+step in flight can fail a paused run); a failed run keeps its pending steps (dormant) so a retry
+resumes them; continuations are dropped only for a cancelled run.
+
+**Not in this phase:** a handler error fails the step terminally (retry policies: Phase 4);
+steps are executed by id (due-step discovery, heartbeats, reaper, poller: Phase 3); no outbox
+(Phase 4); not wired into the lead pipeline (Phase 6).
+
+Verification (2026-12-18, Node 24, Compose PostgreSQL 17.11 + Redis 7.4.11):
+
+- `npx prisma validate`, `lint`, `format:check`, `typecheck`, `build`, `doctor`: pass
+- Drift check `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` on `leadflow_test` and the dev DB: exit 0; `prisma migrate status`: up to date
+- Committed client regenerates byte-identically; stamp matches the schema
+- `npm test`: 28 files, **376 passed** (315 existing + 61 new)
+- integration: 13 files, **172 passed** (100 existing + 72 new); the workflow files 5 more times: 71/71 each (before the reschedule test was added)
+- e2e: 6 files, **16 passed** (unchanged)
+- `docs/architecture/proposal/check-proposal.mjs`: 22/22
+
+### Completion criteria
+Workflows can be created, persisted, executed through valid state transitions, and queried after application restarts.
+
+---
+
+# PHASE 3 — Scheduler and Worker Coordination
+
+### Objective
+Implement reliable task scheduling and distributed worker coordination.
+
+### Tasks
+
+- [x] Implement custom scheduling logic.
+- [x] Implement due-task discovery.
+- [x] Implement worker registration or identification.
+- [x] Implement atomic task claiming.
+- [x] Implement worker leases.
+- [x] Implement lease expiration.
+- [x] Implement heartbeat or lease renewal.
+- [x] Prevent concurrent ownership of valid leases.
+- [x] Implement execution timeouts.
+- [x] Implement stale execution detection.
+- [x] Implement safe task reassignment.
+- [x] Integrate BullMQ as a transport mechanism where appropriate.
+- [x] Implement worker lifecycle management.
+- [x] Add concurrency tests.
+- [x] Add scheduler integration tests.
+
+### Deliverables
+- Scheduler.
+- Worker coordination mechanism.
+- Lease management.
+- Automated concurrency tests.
+
+### Status: ✅ Complete (2026-12-18)
+
+| Task | Implementation | Verified by (`test/db/workflow-scheduler.test.ts` unless noted) |
+|---|---|---|
+| Scheduling logic, due-task discovery | `availableAt` in PostgreSQL; `claimDueSteps` (oldest first, limit, running runs, own handlers only) | due/future/paused/other-workflow steps claimed correctly |
+| Worker identification / registration | `workerId` on leases and attempts; `WorkflowWorker` table (migration `20261219090000_workflow_workers`) | row with host, pid, workflows; heartbeats; `stoppedAt` on stop |
+| Atomic claiming, concurrent ownership prevented | one `FOR UPDATE SKIP LOCKED` statement; fencing by `leaseVersion` | 4 claimers with separate pools: 60 steps, 60 distinct claims, 1 attempt each; 3 workers × 40 two-step runs: 80 executions, none overlapping, each once |
+| Leases, heartbeat / renewal | lease check before `perform`; renewal every `heartbeatMs`; lost lease aborts the attempt | 1.5 s step under a 600 ms lease survives a reaper polling every 100 ms (fails if heartbeats stop: mutation check); lease taken over mid-perform → `lease_lost` in < 2 s |
+| Lease expiration, stale execution detection, safe reassignment | `reapExpiredLeases` (own handlers; fenced on version + expiry); `findStaleWorkers` | stalled worker: reaped, reassigned, completed by another worker; the stalled one gets `lease_lost` and never performs; budget exhausted → failed + `onFailed`; cancelled run → step cancelled; 3 concurrent reapers × 10 steps → each once; a lease renewed after the reaper read it is kept (fails without the expiry re-check: mutation check) |
+| Execution timeouts | `timeoutMs` per handler bounds `perform` | timed out → rescheduled → succeeded; last attempt timed out → step and run failed |
+| BullMQ as transport | `bullmqTransport.ts` (step ids only; consumer calls `executeStep`) | run completed through wake-ups alone (poller asleep); duplicate wake-up harmless; broken transport → poller completes the run |
+| Worker lifecycle | `createWorkflowWorker`: start, poller, reaper, registry heartbeat, graceful stop (drain, then release without charging the budget) | drained stop completes the step; timed-out stop releases it and another worker completes it |
+
+Interim rule until Phase 4 (documented in `docs/architecture/workflow-engine.md` §11): lease
+expiries and timeouts are retried immediately within `maxAttempts` (default 3); handler errors
+still fail the step; wake-ups are published best effort after the commit (transactional with
+the outbox in Phase 4). The reaper only handles steps whose handler the engine has, so
+`onFailed` hooks always run.
+
+Verification (2026-12-18, Node 24, Compose PostgreSQL 17.11 + Redis 7.4.11):
+
+- `prisma validate`, `lint`, `format:check`, `typecheck`, `build`, `doctor`: pass; drift check exit 0; committed client current
+- `npm test`: **376 passed**
+- integration: 14 files, **189 passed** (172 + 17 new); the three workflow files 5 times in a row: 89/89 each
+- e2e: 6 files, **16 passed**
+
+### Completion criteria
+Multiple workers can operate concurrently without simultaneously owning the same valid task. Expired leases can be recovered safely.
+
+---
+
+# PHASE 4 — Reliability and Recovery
+
+### Objective
+Ensure workflows survive failures, retries, duplicate events, and application restarts.
+
+### Tasks
+
+## Idempotency
+- [x] Define idempotency key strategy.
+- [x] Implement idempotency persistence.
+- [x] Prevent duplicate logical workflow creation.
+- [x] Handle repeated incoming events.
+- [x] Implement idempotent internal operations.
+
+## Retry Management
+- [x] Implement configurable retry policies.
+- [x] Implement exponential backoff.
+- [x] Implement maximum retry limits.
+- [x] Implement retry scheduling.
+- [x] Distinguish retryable and permanent failures.
+- [x] Implement terminal failure handling.
+
+## Transactional Outbox
+- [x] Implement outbox database model.
+- [x] Persist outgoing events transactionally.
+- [x] Implement outbox dispatcher.
+- [x] Track delivery attempts.
+- [x] Recover pending outbox records.
+- [x] Implement consumer-side deduplication where applicable.
+
+## Crash Recovery
+- [x] Detect interrupted executions.
+- [x] Recover expired worker leases.
+- [x] Identify incomplete workflow steps.
+- [x] Resume workflows from persisted state.
+- [x] Prevent re-execution of already committed internal steps.
+- [x] Handle crashes during state transitions.
+- [x] Handle crashes after external requests.
+- [x] Document external delivery limitations.
+
+### Deliverables
+- Idempotency mechanism.
+- Retry manager.
+- Transactional outbox.
+- Crash recovery mechanism.
+
+### Status: ✅ Complete (2026-12-18)
+
+Decisions made during implementation: [ADR 0009](../docs/architecture/adr/0009-phase4-reliability-refinements.md).
+Implementation map: `docs/architecture/reliability.md` §7. Tests named below are in
+`test/db/workflow-reliability.test.ts` unless noted.
+
+| Area | Implementation | Verified by |
+|---|---|---|
+| Idempotency strategy, persistence | six layers (reliability.md §2): unique `(type, idempotencyKey)`, `(runId, key)`, fenced commits, `ctx.idempotencyKey`, outbox `messageKey`, BullMQ `jobId` | 12 concurrent starts on 4 pools → 1 run, 2 steps, 2 outbox rows |
+| Repeated incoming events | event dedupe key + `start(…, tx)` in the same transaction | 6 concurrent deliveries → 1 event, 1 run; a rolled-back business transaction leaves no run and no outbox row |
+| Idempotent internal operations | fenced commit; `completed` is final | 5 repeated executions of a completed step are no-ops; 1 perform, 1 business write |
+| Retry policies, backoff, limits, scheduling | `retry.ts`; `availableAt = clock_timestamp() + delay` | unit: `test/workflow-retry.test.ts` (15); 200 ms → 400 ms → failed `(attempt 3 of 3)`, not claimable during backoff; reaped leases back off too |
+| Retryable vs permanent, terminal failure | `PermanentError`, `RateLimitedError`, `classify`; `onFailed` + `fail_run`/`continue` | permanent fails at once; rate limit doesn't charge the budget; custom `classify`; `onFailed` called once |
+| Outbox model, transactional persistence | `OutboxMessage` (migration `20261219100000_workflow_outbox`) written by start, continuations, retries, release, reaping, resume, operator retry | each transition's message key checked |
+| Dispatcher, delivery attempts, recovery of pending records | `outbox.ts` | failure → `attempts`, `lastError`, backoff; due-only dispatch; 3 concurrent dispatchers × 40 messages → each once; a dispatcher that dies after publishing → redelivered under the same id |
+| Consumer-side dedupe | `jobId = outbox-<id>`; claim by id is a no-op unless claimable | redelivered and duplicate wake-ups don't re-run a step (here and in `workflow-scheduler.test.ts`) |
+| Interrupted executions, expired leases, incomplete steps | reaper (Phase 3) + `recoveryStatus()` | the status reports expired → reassigned/overdue + outcome unknown → clear |
+| Resume from persisted state, no re-execution of committed steps, crashes in transitions, crashes after external requests | fault hooks at `afterClaim`, `afterPerform`, `beforeCommit`, `afterCommit`; restart = new engine and pool | each point: the right recovery, every business write exactly once; after `afterPerform` the call repeats with the same key (or the step fails with `onUnknownOutcome: 'fail'`); a crashed cancel leaves `running`, and the repeat is safe; a worker dies across 12 runs → a restarted worker completes 24/24 steps, each committed once |
+| External delivery limitations | reliability.md §4 (R7) and §7 | `outcomeUnknown` recorded and counted |
+
+Mutation checks (each code change made a test fail; the code was then restored): the reaper
+ignoring backoff; a rate limit charging the budget; a failed commit not flagged as unknown;
+permanent errors retried; the dispatcher marking a message dispatched before publishing. The
+tests also found two bugs, both fixed: outbox rows ignored the step's `availableAt`, and a
+resume didn't re-announce overdue steps.
+
+Changed on purpose: four Phase 2 tests that check terminal failures now throw `PermanentError`,
+since a plain `Error` is retryable. `rescheduleStep`/`expireLease` return the new `availableAt`
+or `null` instead of a boolean.
+
+Verification (2026-12-18, Node 24, Compose PostgreSQL 17.11 + Redis 7.4.11):
+
+- `prisma validate`, `lint`, `format:check`, `typecheck`, `build`, `doctor`: pass; drift check exit 0 on the dev and test databases; client regenerated and deterministic
+- `npm test`: **391 passed** (376 + 15)
+- integration: 15 files, **213 passed** (189 + 24); the four workflow files 5 times in a row: 113/113 each
+- e2e: 6 files, **16 passed**
+
+### Completion criteria
+Persisted workflows can recover after worker termination or application restart without losing committed state or creating duplicate logical executions.
+
+---
+
+# PHASE 5 — Failure Injection and Reliability Testing
+
+### Objective
+Prove that the workflow engine behaves correctly under realistic failure conditions.
+
+### Tasks
+
+- [x] Test duplicate event delivery.
+- [x] Test repeated workflow creation.
+- [x] Test concurrent worker execution.
+- [x] Test worker termination during execution.
+- [x] Test expired worker leases.
+- [x] Test database unavailability.
+- [x] Test database restart.
+- [x] Test application restart.
+- [x] Test failure during workflow state transition.
+- [x] Test failure after outbox persistence.
+- [x] Test failure after external request.
+- [x] Test retry exhaustion.
+- [x] Test workflow recovery after restart.
+- [x] Test scheduler recovery.
+- [x] Verify database consistency after failures.
+- [x] Verify no duplicate logical executions.
+- [x] Document test results and discovered limitations.
+
+### Status: ✅ Complete (2026-12-18)
+
+Results, techniques, issues found and limitations: [`docs/architecture/failure-testing.md`](../docs/architecture/failure-testing.md)
+(it maps every task above to its scenario and result).
+
+New in this phase:
+
+- `test/db/workflow-failures.test.ts` (9 tests):
+  - the consistency checker detects corrupted rows;
+  - database outage during `perform`, at commit, and under a running worker;
+  - network stall past the lease;
+  - connections killed inside the commit, and 10 times under a running worker;
+  - `SIGKILL` of a child-process worker;
+  - seeded chaos run (2 proxied workers, 20 random resets, outages and stalls, random crashes, 30 runs).
+- `test/db/pgProxy.ts` (fault proxy) and `test/db/fixtures/` (child worker, shared workflow).
+- `src/workflow/consistency.ts`: `checkConsistency()`, nine invariants, run after every scenario.
+- Fix: the engine's bookkeeping transactions are retried through dead pooled connections after
+  a database restart. Before, the step stayed leased until its lease expired. The restart test
+  failed in 5 of 6 runs before the fix and passed in 5 of 5 after; removing the fix makes it
+  fail in 3 of 5 runs (timing-dependent).
+
+Earlier phases already covered duplicate events, repeated creation, concurrency, expired leases,
+transition failures, outbox failures and retry exhaustion. Their tests are listed in the
+results document.
+
+Correction: the Phase 1–4 records said "PostgreSQL 18". The Compose services are
+`postgres:17-alpine` (17.11) and `redis:7-alpine` (7.4.11); the records are now corrected.
+
+Verification (2026-12-18, Node 24, Compose PostgreSQL 17.11 + Redis 7.4.11):
+
+- `prisma validate`, `lint`, `format:check`, `typecheck`, `build`, `doctor`: pass; drift check exit 0 (dev and test databases); committed client current
+- `npm test`: **391 passed**
+- integration: 16 files, **222 passed** (213 + 9)
+- e2e: 6 files, **16 passed**
+- the five workflow files 5 times in a row: **122/122** each (a different chaos seed each run)
+
+### Deliverables
+- Failure injection test suite.
+- Concurrency test suite.
+- Recovery test suite.
+- Reliability test report.
+
+### Completion criteria
+All critical failure scenarios have automated tests with reproducible results. No critical reliability guarantee is based solely on assumptions or manual verification.
+
+---
+
+# PHASE 6 — LeadFlow Integration
+
+### Objective
+Integrate the custom engine into the existing lead management platform.
+
+### Tasks
+
+- [x] Integrate lead capture with workflow creation.
+- [x] Integrate lead scoring with workflow steps.
+- [x] Integrate follow-up scheduling.
+- [x] Integrate email delivery.
+- [x] Integrate WhatsApp delivery.
+- [x] Integrate HubSpot synchronization.
+- [x] Implement integration failure handling.
+- [x] Implement workflow execution history.
+- [x] Preserve existing lead functionality.
+- [x] Add end-to-end tests.
+- [x] Verify backward compatibility.
+
+### Deliverables
+- Fully integrated LeadFlow workflow execution.
+- End-to-end test suite.
+- Integration documentation.
+
+### Completion criteria
+Real LeadFlow business processes execute through the custom workflow engine and recover correctly from supported failures.
+
+### Status — complete (2026-12-18)
+
+Decision record: [ADR 0010](../docs/architecture/adr/0010-leadflow-workflow-mapping.md) (one run
+per legacy job type, keyed like the job). Integration documentation:
+`docs/architecture/leadflow-integration.md`.
+
+- Workflows (`src/flows/`): `lead-intake` (qualify → plan-contact), `send-message` (email,
+  WhatsApp, rep alert; singleton = dedupe key), `follow-up-step`, `crm-sync` (HubSpot via the
+  CRM adapter). Step bodies are the legacy handlers' bodies, refactored into shared functions.
+- `WORKFLOW_ENGINE=legacy|engine` (default `legacy`): capture starts the intake run in its
+  transaction; the CRM sweep, `crm:requeue` and admin requeue start `crm-sync` runs. Every worker
+  runs the workflow worker, outbox dispatcher and wake-ups next to the BullMQ workers.
+- Failure handling: permanent/retried sends → `message_failed`; CRM rate limit per lead; CRM
+  dead letter = parked lead; crash after provider call → `outcomeUnknown`, same idempotency key.
+- Boundaries: reconcile sweeps skip engine work; CRM sweep skips leads with a pending legacy job;
+  replays go to the original orchestrator; resume follows the enrollment; erasure deletes runs.
+- History: `GET /admin/api/leads/:id/workflows`.
+- The inbound-reply rep alert stays on BullMQ (carries the reply text; ADR 0010).
+- Left for Phase 7: pruning completed runs; poison steps whose `onFailed` throws (the reaper
+  retries them on every pass; found in testing with runs from an earlier broken build).
+- Test isolation: workflow workers aren't partitioned by BullMQ prefix, so `vitest.config.ts`
+  runs the integration and E2E projects in order (`sequence.groupOrder`), and the engine-mode E2E
+  file closes its systems after each test.
+
+Verification (2026-12-18, Node 24, Compose PostgreSQL 17.11 + Redis 7.4.11):
+
+- `prisma validate`, `lint`, `format:check`, `typecheck`, `build`, `doctor`: pass
+- No schema change this phase; drift check exit 0 on dev and test DBs; client regenerates
+  byte-identically
+- `npm test`: 29 files, **392 passed** (391 existing + 1 new)
+- integration alone: 17 files, **236 passed** (222 existing + 14 new in `flows.test.ts`)
+- e2e alone: 7 files, **20 passed** (16 existing, legacy mode, unchanged + 4 new engine-mode)
+- `npm run test:db` (both projects in one run): 24 files, **256 passed**
+- `flows.test.ts` 3 more times: 14/14 each (~5 s); `engine-mode.test.ts` 3 times: 4/4 each
+
+---
+
+# PHASE 7 — Observability and Documentation
+
+### Objective
+Make workflow execution understandable, traceable, and maintainable.
+
+### Tasks
+
+- [x] Implement structured workflow logs.
+- [x] Add workflow correlation IDs.
+- [x] Add execution attempt metadata.
+- [x] Implement workflow execution history.
+- [x] Add scheduler metrics.
+- [x] Add worker metrics.
+- [x] Add retry metrics.
+- [x] Add failure metrics.
+- [x] Implement workflow inspection endpoints.
+- [x] Document system architecture.
+- [x] Document state transitions.
+- [x] Document recovery mechanisms.
+- [x] Document known limitations.
+- [x] Update README.
+- [x] Add diagrams and execution examples.
+
+### Deliverables
+- Observability implementation.
+- Technical documentation.
+- Updated README.
+- Operational guide.
+
+### Completion criteria
+Developers can inspect workflow states, execution attempts, failures, retries, and recovery history.
+
+### Status: ✅ Complete (2026-12-18)
+
+Decisions: [ADR 0011](../docs/architecture/adr/0011-observability.md) (correlation ids, attempt
+metadata, `event` log fields, SQL metrics, poison-step deferral, run retention; OpenTelemetry,
+Prometheus and metrics tables rejected as new dependencies or state).
+
+- **Logs / correlation / metadata:** every engine log line has a stable `event` and the step
+  context (workflow, run, step, handler, attempt, lease version, worker, correlation id).
+  `WorkflowRun.correlationId` defaults to the run id; captures use the HTTP request id
+  (`genReqId` = random UUID; incoming `X-Request-Id` is not trusted), and LeadFlow steps pass it to
+  the runs they start. `StepAttempt.retryAt` and `metadata` (`ctx.annotate`, ≤ 4 KB) added by
+  migration `20261220090000_workflow_observability` (plus two run indexes).
+- **History / inspection:** `inspect.ts` (`listRuns` with filters and keyset pages,
+  `getRunDetail` with attempts, pending wake-ups and correlated runs); admin routes
+  `/admin/api/workflows`, `/:id`, `/metrics`, `/recovery`, `POST /:id/{cancel,pause,resume,retry}`.
+- **Metrics:** `metrics.ts` `workflowMetrics()`: scheduler (due, lag, leased, expired, poison,
+  outbox), workers (active/stale, leases each), attempts (outcomes, p50/p95/max), retries
+  (retried, rate limited, reassigned, outcome unknown, succeeded after retry), failures (by
+  workflow, top errors), runs per type, in one snapshot transaction.
+- **Phase 6 open items closed:** poison steps are deferred 5 min by the reaper and counted
+  (`recoveryStatus().poisonSteps`); finished runs pruned after `WORKFLOW_RETENTION_DAYS` (30).
+- **Fix found on the way:** `claimDueSteps` returned claims in no defined order
+  (`INSERT … RETURNING`), which made a scheduler test flaky; it now orders by `availableAt`, id.
+- **Docs:** `operations.md` (operator guide: endpoints, metrics, log events, runbooks, retention,
+  config), `execution-examples.md` (mermaid diagrams + real inspection output from an engine-mode
+  E2E run; the one log line shown is labeled illustrative), `limitations.md` (17 items);
+  `reliability.md` (C13, recovery mechanisms table, duplicate §7 heading fixed),
+  `state-machine.md` §3, `workflow-engine.md` Phase 7 status, `leadflow-integration.md`, ADR 0010
+  follow-up, ENVIRONMENT.md, `.claude/CLAUDE.md`, README (engine section, docs table, broken
+  TESTING.md row fixed). Unmeasured throughput claims in earlier docs were corrected: no load test
+  exists yet (Phase 8).
+
+Verification (2026-12-18, Node 24, Compose PostgreSQL 17.11 + Redis 7.4.11):
+
+- `prisma validate`, `lint`, `format:check`, `typecheck`, `build`, `doctor`: pass
+- Drift check exit 0 on dev and test DBs; client regenerates byte-identically
+- `npm test`: 29 files, **395 passed** (392 existing + 3 new admin route tests)
+- integration alone: 18 files, **246 passed** (236 existing + 9 in `workflow-observability.test.ts`
+  + 1 in `flows.test.ts`)
+- e2e alone: 7 files, **20 passed** (unchanged)
+- `npm run test:db`: 25 files, **266 passed**
+- `workflow-observability` + `workflow-scheduler` + `flows` 5 more times: 41/41 each
+- All relative links in `docs/architecture` and README resolve, except README's pre-existing
+  link to `docs/next-steps.md` (deleted in the working tree before this work; left untouched)
+
+---
+
+# PHASE 8 — Final Validation
+
+### Objective
+Validate the entire implementation and prepare technical evidence.
+
+### Tasks
+
+- [x] Run all unit tests.
+- [x] Run all integration tests.
+- [x] Run all end-to-end tests.
+- [x] Run all failure injection tests.
+- [x] Run concurrency tests.
+- [x] Run database migration validation.
+- [x] Verify clean application startup.
+- [x] Verify application recovery after restart.
+- [x] Verify existing functionality.
+- [x] Review architecture against implementation.
+- [x] Review documentation against actual behavior.
+- [x] Record test execution results.
+- [x] Record unresolved limitations.
+- [x] Prepare final architecture summary.
+- [x] Prepare evidence of the custom engine implementation.
+
+### Deliverables
+- Final test report.
+- Architecture documentation.
+- Reliability evidence.
+- Updated project README.
+- Final implementation summary.
+
+### Completion criteria
+The project demonstrates a working custom workflow engine with reproducible evidence of persistence, coordination, idempotency, failure handling, and recovery.
+
+### Status: ✅ Complete (2026-12-18)
+
+Report: [final-report.md](../docs/architecture/final-report.md) (test results, failure
+injection, concurrency, migrations, startup/restart, crash recovery, throughput, architecture
+and docs review, engine evidence, unresolved limitations). No product code changed in this phase.
+
+- **New evidence:** `test/e2e/engine-crash-recovery.test.ts` (2 tests: SIGTERM and SIGKILL of a
+  real engine-mode worker process; recovered 36 s after the kill, sends recorded once, attempts
+  `[lease_expired (outcomeUnknown), succeeded]`). `test/bench/workflow-throughput.ts`
+  (benchmark, in-process or `--processes`) and `test/bench/live-check.ts` (built `dist/` API and
+  worker: startup, capture, worker restart, `--restart-postgres`, shutdown). Neither script is a
+  Vitest project; both use the guarded test database only and clean up.
+- **Measured:** 186 steps/s with one worker process, 263–315 with 2–8. The limit is WAL flushes
+  (41% of active database time), not engine code or database CPU. Idle start-to-finish latency
+  without wake-ups is ≤ 5.1 s (the poll interval). Live check: worker ready in 0.5 s, API in
+  0.6 s; capture processed in 1.4 s; nothing lost across a worker restart or a PostgreSQL
+  restart; recovery status all zero; exit codes 0.
+- **Docs corrected:** the design data-model table (missing attempt columns and Phase 7 indexes;
+  worker column `workflows`, not `queues`), retry-table step names (`send`, `advance`), and
+  "not measured" throughput notes now point at the measurement. TESTING.md documents the new
+  test and the bench scripts.
+- **Incident during the phase (resolved):** a `vitest list --json <file>` command overwrote the
+  untracked `test/workflow-retry.test.ts` with JSON (Vitest reads the next argument as the
+  output path). It was restored byte for byte from the session transcript of its only write
+  (no later edits). Verified: prettier, eslint and tsc clean, 15/15 tests, unit total back to
+  395. The full gate below ran before the overwrite. It applies unchanged, because the
+  restored file is identical to the one that gate ran.
+
+Verification (2026-12-18, Node 24.20.0, Compose PostgreSQL 17.11 + Redis 7.4.11, WSL2, 8 CPUs):
+
+- `prisma validate`, `lint`, `format:check`, `typecheck`, `build`, `doctor`: pass
+- Drift check exit 0 on dev and test DBs; client regenerates byte-identically
+- `npm test`: 29 files, **395 passed** (re-run after the restore: 395)
+- `npm run test:integration`: 18 files, **246 passed**
+- `npm run test:e2e`: 8 files, **22 passed** (16 legacy-mode tests unchanged, 4 engine-mode,
+  2 new engine crash tests)
+- `npm run test:db`: 26 files, **268 passed** (193 s)
+- Failure injection: `workflow-failures.test.ts` 9/9; chaos with seeds 1, 4242, 31337 and a
+  random seed: each passed
+- Concurrency subset (10 tests across `workflow-core`, `-scheduler`, `-reliability`): 10/10
+- `engine-crash-recovery.test.ts`: passed in all 8 runs (6 alone, plus `test:e2e` and `test:db`)
+- Migrations on two fresh databases: 11 applied by each runner, second run 0, drift 0, `migrate
+  status` up to date, `migrate deploy` after the engine-free runner a no-op; scratch DBs dropped
+- Benchmarks: every configuration 100% succeeded attempts, one attempt per step, 0 consistency
+  violations; no `bench-*` rows left behind
+
+---
+
+# Progress Tracking
+
+| Phase | Status |
+|---|---|
+| Phase 0 — Assessment | ✅ Complete (12/12 tasks) |
+| Phase 1 — Architecture | ✅ Complete (15/15 tasks) |
+| Phase 2 — Workflow Core | ✅ Complete (15/15 tasks) |
+| Phase 3 — Scheduler | ✅ Complete (15/15 tasks) |
+| Phase 4 — Reliability | ✅ Complete (25/25 tasks) |
+| Phase 5 — Failure Testing | ✅ Complete (17/17 tasks) |
+| Phase 6 — Integration | ✅ Complete (11/11 tasks) |
+| Phase 7 — Observability | ✅ Complete (15/15 tasks) |
+| Phase 8 — Final Validation | ✅ Complete (15/15 tasks) |
+
+## Final Project Definition
+
+LeadFlow is a lead management platform powered by a custom Durable Workflow Engine.
+
+The engine independently manages persistent workflow state, scheduling, worker coordination, idempotency, retry policies, transactional event delivery, and crash recovery.
+
+Its central engineering challenge is maintaining reliable workflow execution under duplicate events, concurrent workers, interrupted processes, and infrastructure failures.
+
+The implementation is validated through automated failure-injection, concurrency, integration, and recovery tests.
+
+**Important:** A task can only be marked complete when its implementation exists and its verification has passed. Documentation alone does not satisfy an implementation requirement.

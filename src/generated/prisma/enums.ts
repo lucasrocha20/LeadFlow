@@ -79,3 +79,39 @@ export const EnrollmentStatus = {
 } as const
 
 export type EnrollmentStatus = (typeof EnrollmentStatus)[keyof typeof EnrollmentStatus]
+
+
+export const WorkflowRunState = {
+  running: 'running',
+  paused: 'paused',
+  completed: 'completed',
+  failed: 'failed',
+  cancelled: 'cancelled'
+} as const
+
+export type WorkflowRunState = (typeof WorkflowRunState)[keyof typeof WorkflowRunState]
+
+
+export const WorkflowStepState = {
+  pending: 'pending',
+  leased: 'leased',
+  completed: 'completed',
+  failed: 'failed',
+  cancelled: 'cancelled'
+} as const
+
+export type WorkflowStepState = (typeof WorkflowStepState)[keyof typeof WorkflowStepState]
+
+
+export const StepAttemptOutcome = {
+  running: 'running',
+  succeeded: 'succeeded',
+  retryable_error: 'retryable_error',
+  permanent_error: 'permanent_error',
+  timed_out: 'timed_out',
+  rate_limited: 'rate_limited',
+  lease_expired: 'lease_expired',
+  released: 'released'
+} as const
+
+export type StepAttemptOutcome = (typeof StepAttemptOutcome)[keyof typeof StepAttemptOutcome]

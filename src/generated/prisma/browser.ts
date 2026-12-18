@@ -62,3 +62,28 @@ export type Suppression = Prisma.SuppressionModel
  * 
  */
 export type Erasure = Prisma.ErasureModel
+/**
+ * Model WorkflowRun
+ * 
+ */
+export type WorkflowRun = Prisma.WorkflowRunModel
+/**
+ * Model WorkflowStep
+ * 
+ */
+export type WorkflowStep = Prisma.WorkflowStepModel
+/**
+ * Model StepAttempt
+ * 
+ */
+export type StepAttempt = Prisma.StepAttemptModel
+/**
+ * Model WorkflowWorker
+ * 
+ */
+export type WorkflowWorker = Prisma.WorkflowWorkerModel
+/**
+ * Model OutboxMessage
+ * 
+ */
+export type OutboxMessage = Prisma.OutboxMessageModel

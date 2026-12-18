@@ -85,6 +85,7 @@ form webhook ─▶ capture ─▶ qualification ─▶ first contact ─▶ fol
 - **Metrics**: time to first contact (median/p90), reply rate per sequence step, conversion by source and tier, send failure rates.
 - **Alerts** for queue backlog, long-waiting jobs, send failures and parked CRM syncs, posted to a Slack-compatible webhook, with a Redis-backed cooldown so several workers notify only once.
 - **Bull Board** queue UI behind the admin token.
+- **Workflow inspection** (`/admin/api/workflows`): runs by type, state, lead or correlation id; each run with its steps and every attempt (worker, duration, outcome, retry time, provider metadata); scheduler, worker, retry and failure metrics; recovery status; cancel, pause, resume and retry.
 - **`npm run doctor`** checks a machine's setup (config, Postgres migrated and seeded, Redis, which providers would go online).
 
 ### Offline development and testing
@@ -128,7 +129,11 @@ form webhook ─▶ capture ─▶ qualification ─▶ first contact ─▶ fol
                  └───────────────────────────────────────┘
 ```
 
-More detail in [docs/meridian/ARCHITECTURE.md](docs/meridian/ARCHITECTURE.md). Design choices worth highlighting:
+More detail in [docs/meridian/ARCHITECTURE.md](docs/meridian/ARCHITECTURE.md).
+
+**Durable workflow engine.** `src/workflow/` is a workflow engine built on PostgreSQL. Runs, steps and attempts are rows; workers claim due steps with `SKIP LOCKED` under fenced leases; retries back off; a transactional outbox sends BullMQ wake-ups, but BullMQ owns no state. A reaper recovers crashed or hung workers. With `WORKFLOW_ENGINE=engine`, captures, sends, follow-ups and CRM syncs run as workflows (`src/flows/`). Capture and its run commit in one transaction, and every attempt is inspectable through the admin API. The default (`legacy`) keeps the BullMQ pipeline shown above; every worker runs both, so switching is safe in either direction. See [leadflow-integration.md](docs/architecture/leadflow-integration.md) and [operations.md](docs/architecture/operations.md).
+
+Design choices worth highlighting:
 
 - **Idempotency everywhere.** Each stage writes a `LeadEvent` with a unique `dedupeKey` derived from its input and enqueues the next job using the event id as the job id. A crash between "write" and "enqueue" is fixed by a plain retry, with no duplicates (tested in `test/e2e/resilience.test.ts`).
 - **Append-only audit trail.** `LeadEvent` is the single source for the timeline, the metrics and the CRM activity feed.
@@ -348,13 +353,15 @@ src/
   crm/            HubSpot sync, activities, rate limiting
   admin/          admin API service, metrics, alerts
   privacy/        consent ledger, suppression, erasure
+  workflow/       durable workflow engine: state machine, leases, retries, outbox, worker, metrics
+  flows/          LeadFlow's processes as workflows (intake, send, follow-up, CRM sync)
   dryRun/         simulated providers: failures, recording, offline guard
   routes/         HTTP routes
 config/           scoring.json · contact.json · crm.json
 prisma/           schema, migrations, default templates/sequences, seed
 scripts/          doctor.ts · crm-requeue.ts
 test/             unit · db/ integration · e2e/ end-to-end · setup/ test-database guard
-docs/             deploy.md · next-steps.md · meridian/ (below)
+docs/             deploy.md · next-steps.md · meridian/ · architecture/ (below)
 ```
 
 ## Documentation
@@ -366,13 +373,28 @@ docs/             deploy.md · next-steps.md · meridian/ (below)
 | [NATIVE_SETUP.md](docs/meridian/NATIVE_SETUP.md)                     | Running without Docker, with troubleshooting                                                  |
 | [DRY_RUN_MODE.md](docs/meridian/DRY_RUN_MODE.md)                     | Offline mode, simulated providers, recordings                                                 |
 | [OFFLINE_INSTALL.md](docs/meridian/OFFLINE_INSTALL.md)               | Installing and migrating without internet or Prisma's binary host; clean-install verification |
-| \1                                                                   | Test categories, test databases, adding tests                                                 |
+| [TESTING.md](docs/meridian/TESTING.md)                               | Test categories, test databases, adding tests                                                 |
 | [END_TO_END_VALIDATION.md](docs/meridian/END_TO_END_VALIDATION.md)   | What the system was shown to do, with results                                                 |
 | [SECURITY_AUDIT.md](docs/meridian/SECURITY_AUDIT.md)                 | Security and data-safety findings and fixes                                                   |
 | [MILESTONES.md](docs/meridian/MILESTONES.md)                         | What's done and what's planned                                                                |
 | [FINAL_READINESS_REPORT.md](docs/meridian/FINAL_READINESS_REPORT.md) | Final compatibility audit: Node 22, native services, offline                                  |
 | [PROJECT_PROPOSAL.md](docs/meridian/PROJECT_PROPOSAL.md)             | What LeadFlow is and the next milestones                                                      |
 | [deploy.md](docs/deploy.md) · [next-steps.md](docs/next-steps.md)    | Deployment runbook · detailed roadmap                                                         |
+
+### Workflow engine
+
+| Document                                                             | Contents                                                                          |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [workflow-engine.md](docs/architecture/workflow-engine.md)           | Design: execution model, leases, concurrency, scheduler, implementation status    |
+| [state-machine.md](docs/architecture/state-machine.md)               | Run, step and attempt states and how transitions are enforced                     |
+| [reliability.md](docs/architecture/reliability.md)                   | Retries, idempotency, outbox, guarantees, crash recovery mechanisms               |
+| [leadflow-integration.md](docs/architecture/leadflow-integration.md) | LeadFlow's processes on the engine; `WORKFLOW_ENGINE`; coexistence with BullMQ    |
+| [operations.md](docs/architecture/operations.md)                     | Operator guide: inspection endpoints, metrics, log events, runbooks, retention    |
+| [execution-examples.md](docs/architecture/execution-examples.md)     | Diagrams and real output of a lead's runs                                         |
+| [failure-testing.md](docs/architecture/failure-testing.md)           | Failure-injection tests and their results                                         |
+| [limitations.md](docs/architecture/limitations.md)                   | Known limitations                                                                 |
+| [final-report.md](docs/architecture/final-report.md)                 | Final validation: test results, failure injection, recovery, throughput, evidence |
+| [adr/](docs/architecture/adr/README.md)                              | Architecture decision records 0001–0011                                           |
 
 ## License
 

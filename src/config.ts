@@ -105,6 +105,15 @@ const baseSchema = z.object({
     z.string().regex(CRM_FAILURE_PATTERN).default('none'),
   ),
 
+  // Which orchestrator new work starts on (ADR 0008/0010): `legacy` (BullMQ jobs) or `engine`
+  // (durable workflows in PostgreSQL). Work already started finishes where it began; the
+  // worker runs both.
+  WORKFLOW_ENGINE: z.enum(['legacy', 'engine']).default('legacy'),
+  // Finished workflow runs (completed, failed, cancelled) older than this are deleted by the
+  // worker's hourly retention task (ADR 0011); `0` keeps them. The business history stays in
+  // LeadEvent.
+  WORKFLOW_RETENTION_DAYS: z.coerce.number().int().min(0).default(30),
+
   // CRM sync: `dry-run` logs what would be pushed.
   CRM_PROVIDER: z.enum(['dry-run', 'hubspot']).default('dry-run'),
   // Stage mapping, owners and CRM → LeadFlow rules (JSON).

@@ -1,5 +1,6 @@
 import type { Db } from '../db.js';
 import type { LeadStatus, LeadTier, Prisma } from '../generated/prisma/client.js';
+import { LEAD_SUBJECT } from '../flows/names.js';
 
 export interface LeadFilters {
   status?: LeadStatus[];
@@ -126,5 +127,34 @@ export async function getLead(db: Db, leadId: string) {
       sequenceTier: sequence.tier,
     })),
     timeline: { events, truncated },
+  };
+}
+
+const MAX_WORKFLOW_RUNS = 100;
+
+/**
+ * A lead's workflow execution history (ADR 0010): its runs, newest first, each with its steps
+ * and their attempts. Null when the lead doesn't exist. Runs hold ids and names only.
+ */
+export async function getLeadWorkflows(db: Db, leadId: string) {
+  const lead = await db.lead.findUnique({ where: { id: leadId }, select: { id: true } });
+  if (!lead) return null;
+  const runs = await db.workflowRun.findMany({
+    where: { subjectType: LEAD_SUBJECT, subjectId: leadId },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: MAX_WORKFLOW_RUNS + 1,
+    include: {
+      steps: {
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        include: { attemptHistory: { orderBy: { number: 'asc' } } },
+      },
+    },
+  });
+  return {
+    runs: runs.slice(0, MAX_WORKFLOW_RUNS).map(({ steps, ...run }) => ({
+      ...run,
+      steps: steps.map(({ attemptHistory, ...step }) => ({ ...step, attempts: attemptHistory })),
+    })),
+    truncated: runs.length > MAX_WORKFLOW_RUNS,
   };
 }

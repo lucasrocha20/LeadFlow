@@ -68,6 +68,8 @@ export interface JobQueue {
   enqueueFollowUpStep(job: FollowUpStepJob): Promise<void>;
   /** At most one pending sync per lead; a sync picks up every event not synced yet. */
   enqueueCrmSync(job: CrmSyncJob): Promise<void>;
+  /** Whether a legacy sync of this lead is still waiting or running (engine mode skips it). */
+  crmSyncPending(leadId: string): Promise<boolean>;
   deadLetterCrmSync(entry: CrmDeadLetter): Promise<void>;
   /** Removes dead-letter entries (all, or for these leads). */
   clearCrmDeadLetters(leadIds?: string[]): Promise<void>;
@@ -160,6 +162,14 @@ export function createJobQueue(
     },
     async enqueueCrmSync(job) {
       await crmSync.add(CRM_SYNC, job, { jobId: `crm-sync-${job.leadId}` });
+    },
+    async crmSyncPending(leadId) {
+      const job = await crmSync.getJob(`crm-sync-${leadId}`);
+      if (!job) return false;
+      const state = await job.getState();
+      return (
+        state === 'waiting' || state === 'active' || state === 'delayed' || state === 'prioritized'
+      );
     },
     async deadLetterCrmSync(entry) {
       await crmDead.add(CRM_SYNC_DEAD, entry, {

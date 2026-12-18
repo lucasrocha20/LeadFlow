@@ -10,6 +10,8 @@ export interface CaptureRequest {
   source: string;
   input: LeadInput;
   rawPayload: unknown;
+  /** The HTTP request's id: the workflow correlation id of what the capture starts (ADR 0011). */
+  requestId?: string;
 }
 
 export interface CaptureResult {
@@ -20,6 +22,22 @@ export interface CaptureResult {
 }
 
 export type CaptureLead = (req: CaptureRequest) => Promise<CaptureResult>;
+
+/**
+ * The workflow engine's side of capture (ADR 0008/0010). With `enabled`, a capture starts its
+ * `lead-intake` run inside the capture transaction instead of enqueueing `lead.captured`.
+ * Either way, a replayed submission goes back to the orchestrator that handled the original.
+ */
+export interface IntakeOrchestration {
+  enabled: boolean;
+  start(
+    tx: Tx,
+    captured: { leadId: string; eventId: string },
+    correlationId?: string,
+  ): Promise<unknown>;
+  /** Whether this capture's processing runs on the engine. */
+  owns(eventId: string): Promise<boolean>;
+}
 
 type Tx = Prisma.TransactionClient;
 
@@ -73,18 +91,26 @@ function mergeData(lead: Lead, input: LeadInput): Prisma.LeadUpdateInput {
   };
 }
 
-export function createCaptureLead(db: Db, queue: JobQueue): CaptureLead {
+export function createCaptureLead(
+  db: Db,
+  queue: JobQueue,
+  intake?: IntakeOrchestration,
+): CaptureLead {
   async function findCaptured(dedupeKey: string) {
     return db.leadEvent.findUnique({ where: { dedupeKey }, select: { id: true, leadId: true } });
   }
 
   async function duplicateOf(event: { id: string; leadId: string }): Promise<CaptureResult> {
+    // An engine capture started its run in the capture transaction: nothing to redo.
+    if (intake && (await intake.owns(event.id))) {
+      return { leadId: event.leadId, eventId: event.id, duplicate: true };
+    }
     // Re-enqueue in case the first attempt failed after the commit; the job id makes it a no-op otherwise.
     await queue.enqueueLeadCaptured({ leadId: event.leadId, eventId: event.id });
     return { leadId: event.leadId, eventId: event.id, duplicate: true };
   }
 
-  return async function captureLead({ source, input, rawPayload }) {
+  return async function captureLead({ source, input, rawPayload, requestId }) {
     const dedupeKey = `${source}:${input.externalId}`;
 
     const existing = await findCaptured(dedupeKey);
@@ -140,6 +166,11 @@ export function createCaptureLead(db: Db, queue: JobQueue): CaptureLead {
         // An erased person who opted out or asked to be forgotten must stay uncontacted.
         if (await isSuppressed(tx, input)) await optOutInTx(tx, lead, 'suppression_list');
 
+        // Engine: the run commits (or rolls back) with the capture; no enqueue afterwards.
+        if (intake?.enabled) {
+          await intake.start(tx, { leadId: lead.id, eventId: event.id }, requestId);
+        }
+
         return { leadId: lead.id, eventId: event.id, duplicate: false };
       });
     } catch (err) {
@@ -151,7 +182,9 @@ export function createCaptureLead(db: Db, queue: JobQueue): CaptureLead {
       throw err;
     }
 
-    await queue.enqueueLeadCaptured({ leadId: result.leadId, eventId: result.eventId });
+    if (!intake?.enabled) {
+      await queue.enqueueLeadCaptured({ leadId: result.leadId, eventId: result.eventId });
+    }
     return result;
   };
 }

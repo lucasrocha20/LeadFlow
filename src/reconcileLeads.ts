@@ -5,11 +5,14 @@
 //   captured, never scored   → re-enqueue `lead.captured`  (job id = the captured event id)
 //   qualified, never planned → re-enqueue `lead.qualified` (job id = the scored event id)
 //
+// Leads processed by the workflow engine are skipped: their runs are durable (ADR 0010).
+//
 // Idempotent: the job ids are the ones the pipeline used originally, so while the original job
 // (waiting, delayed, active, or completed and retained for 24 h) is still in Redis, re-enqueueing
 // is a no-op. Only work whose job is really gone runs again, and every stage it reaches dedupes
 // on its own event keys, so nothing is processed twice.
 import type { Db } from './db.js';
+import { LEAD_INTAKE, LEAD_SUBJECT } from './flows/names.js';
 import type { LeadCapturedJob, LeadQualifiedJob, JobQueue } from './queue.js';
 
 /** Work younger than this may still be in flight, so it is never considered stuck. */
@@ -34,6 +37,11 @@ export async function findStuckLeads(
     WHERE c.type = 'captured'
       AND c."createdAt" <= ${olderThan}
       AND NOT EXISTS (SELECT 1 FROM "LeadEvent" s WHERE s."dedupeKey" = 'scored:' || c.id)
+      -- Captured under the workflow engine: its run carries it (ADR 0010).
+      AND NOT EXISTS (
+        SELECT 1 FROM "WorkflowRun" w
+        WHERE w.type = ${LEAD_INTAKE} AND w."idempotencyKey" = 'captured:' || c.id
+      )
     ORDER BY c."createdAt", c.id
     LIMIT ${limit}`;
 
@@ -53,6 +61,11 @@ export async function findStuckLeads(
         SELECT 1 FROM "LeadEvent" e
         WHERE e."leadId" = l.id
           AND e.type IN ('message_sent', 'message_failed', 'rep_notified', 'enrolled', 'opted_out')
+      )
+      -- Processed by the workflow engine (any capture of it): its runs carry it.
+      AND NOT EXISTS (
+        SELECT 1 FROM "WorkflowRun" w
+        WHERE w.type = ${LEAD_INTAKE} AND w."subjectType" = ${LEAD_SUBJECT} AND w."subjectId" = l.id
       )
     ORDER BY l.id, s."createdAt" DESC, s.id DESC
     LIMIT ${limit}`;

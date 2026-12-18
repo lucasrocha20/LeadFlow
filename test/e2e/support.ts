@@ -86,6 +86,7 @@ export function e2eContext() {
   const people: { email: string; phone: string | null }[] = [];
   const leadIds: string[] = [];
   const systems: { close(): Promise<void> }[] = [];
+  const workflowWorkerIds: string[] = [];
   let dir: string | undefined;
   let contactConfig: ContactConfig;
 
@@ -102,12 +103,23 @@ export function e2eContext() {
     for (const system of systems.reverse()) await system.close().catch(() => {});
     for (const { email, phone } of people) {
       const or = [{ email }, ...(phone ? [{ phone }] : [])];
+      const ids = (await db.lead.findMany({ where: { OR: or }, select: { id: true } })).map(
+        (l) => l.id,
+      );
+      // Workflow runs reference their lead by subject id (no foreign key).
+      await db.workflowRun.deleteMany({ where: { subjectType: 'lead', subjectId: { in: ids } } });
       await db.lead.deleteMany({ where: { OR: or } });
       const hashes = addressHashes({ email, phone });
       await db.suppression.deleteMany({ where: { hash: { in: hashes } } });
       await db.erasure.deleteMany({ where: { subjectHashes: { hasSome: hashes } } });
     }
-    if (leadIds.length > 0) await db.lead.deleteMany({ where: { id: { in: leadIds } } });
+    if (leadIds.length > 0) {
+      await db.workflowRun.deleteMany({
+        where: { subjectType: 'lead', subjectId: { in: leadIds } },
+      });
+      await db.lead.deleteMany({ where: { id: { in: leadIds } } });
+    }
+    await db.workflowWorker.deleteMany({ where: { id: { in: workflowWorkerIds } } });
     for (const prefix of prefixes) await deleteKeys(workerConnection, prefix);
     redis.disconnect();
     workerConnection.disconnect();
@@ -169,8 +181,15 @@ export function e2eContext() {
           crmNow: () => new Date(Date.now() + SYNC_LAG_MS + 1_000),
           intervals: false,
           stuckAfterMs,
+          // The workflow worker runs in every system (it drains engine work in either mode).
+          workflow: {
+            poll: { minMs: 50, maxMs: 200 },
+            reaperIntervalMs: 200,
+            dispatchIntervalMs: 100,
+          },
         })
       : undefined;
+    if (pipeline) workflowWorkerIds.push(pipeline.workflowWorker.workerId);
 
     let closed = false;
     const system = {

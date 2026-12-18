@@ -39,7 +39,12 @@ export const webhookRoutes: FastifyPluginAsync<WebhookRoutesOptions> = async (
       throw err;
     }
 
-    const result = await captureLead({ source: adapter.source, input, rawPayload: request.body });
+    const result = await captureLead({
+      source: adapter.source,
+      input,
+      rawPayload: request.body,
+      requestId: request.id,
+    });
     request.log.info({ provider, ...result }, 'lead captured');
     return reply.code(200).send({ status: 'ok', ...result });
   });

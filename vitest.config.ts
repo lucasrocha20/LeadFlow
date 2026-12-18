@@ -12,11 +12,20 @@ const serviceEnv = {
   ...(process.env['TEST_REDIS_URL'] && { REDIS_URL: process.env['TEST_REDIS_URL'] }),
 };
 
-const serviceProject = (name: string, include: string[], testTimeout: number) => ({
+const serviceProject = (
+  name: string,
+  include: string[],
+  testTimeout: number,
+  groupOrder: number,
+) => ({
   extends: true as const,
   test: {
     name,
     include,
+    // Projects in one run (test:db, test:all) go group by group: E2E pipelines run workflow
+    // workers that claim any due LeadFlow step in the database, including the integration
+    // tests' (test/db/flows.test.ts), so the two projects must not overlap.
+    sequence: { groupOrder },
     exclude: [...configDefaults.exclude, 'test/db/support.ts'],
     globalSetup: ['test/setup/services.ts'],
     env: serviceEnv,
@@ -39,8 +48,8 @@ export default defineConfig({
           env: { DATABASE_URL: '', REDIS_URL: '' },
         },
       },
-      serviceProject('integration', ['test/db/*.test.ts'], 20_000),
-      serviceProject('e2e', ['test/e2e/*.test.ts'], 60_000),
+      serviceProject('integration', ['test/db/*.test.ts'], 20_000, 0),
+      serviceProject('e2e', ['test/e2e/*.test.ts'], 60_000, 1),
     ],
   },
 });

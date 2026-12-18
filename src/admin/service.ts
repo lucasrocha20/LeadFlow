@@ -3,6 +3,14 @@ import { normalizeEmail, normalizePhone } from '../capture/normalize.js';
 import { requeueDeadLetters } from '../crm/syncLead.js';
 import type { CrmAdapter } from '../crm/types.js';
 import type { Db } from '../db.js';
+import type { LeadflowStarters } from '../flows/leadflow.js';
+import type { WorkflowEngine } from '../workflow/engine.js';
+import { getRunDetail, listRuns, type RunFilters } from '../workflow/inspect.js';
+import { workflowMetrics, type WorkflowMetrics } from '../workflow/metrics.js';
+import { recoveryStatus, type RecoveryStatus } from '../workflow/recovery.js';
+import { InvalidTransitionError } from '../workflow/transitions.js';
+
+export type WorkflowAction = 'cancel' | 'pause' | 'resume' | 'retry';
 import { pauseEnrollment, resumeEnrollment, type PauseOutcome } from '../followup/enrollment.js';
 import {
   eraseLeads,
@@ -13,13 +21,31 @@ import {
 } from '../privacy/erasure.js';
 import type { JobQueue, QueueMonitor, QueueStats } from '../queue.js';
 import { evaluateAlerts, type Alert, type AlertThresholds } from './alerts.js';
-import { getLead, listLeads, type LeadFilters } from './leads.js';
+import { getLead, getLeadWorkflows, listLeads, type LeadFilters } from './leads.js';
 import { computeMetrics, type Metrics, type MetricsRange } from './metrics.js';
 
 /** What the admin routes need. Tests pass a fake. */
 export interface AdminService {
   listLeads(filters: LeadFilters): ReturnType<typeof listLeads>;
   getLead(leadId: string): ReturnType<typeof getLead>;
+  /** The lead's workflow runs, steps and attempts; null when the lead doesn't exist. */
+  leadWorkflows(leadId: string): ReturnType<typeof getLeadWorkflows>;
+  /** Workflow runs, newest first (ADR 0011). Throws InvalidRunCursorError. */
+  listWorkflowRuns(filters: RunFilters): ReturnType<typeof listRuns>;
+  /** One run with its steps, attempts, pending wake-ups and correlated runs; null if unknown. */
+  workflowRun(runId: string): ReturnType<typeof getRunDetail>;
+  workflowMetrics(windowMs: number): Promise<WorkflowMetrics>;
+  workflowRecovery(): Promise<RecoveryStatus>;
+  /** Operator control of a run: cancel, pause, resume, or retry a failed one. */
+  controlWorkflowRun(
+    runId: string,
+    action: WorkflowAction,
+    reason?: string,
+  ): Promise<
+    | { status: 'not_found' }
+    | { status: 'conflict'; current: string }
+    | { status: 'ok'; changed: boolean; state: string }
+  >;
   pauseEnrollment(enrollmentId: string, reason?: string): Promise<PauseOutcome>;
   /** `queued: false` when the step job couldn't be enqueued; the reconcile sweep will. */
   resumeEnrollment(enrollmentId: string): Promise<PauseOutcome & { queued?: boolean }>;
@@ -54,6 +80,7 @@ export function createAdminService({
   crm,
   defaultCountry,
   onEnqueueError = () => {},
+  workflows,
 }: {
   db: Db;
   crm: CrmAdapter;
@@ -62,6 +89,15 @@ export function createAdminService({
   monitor: Pick<QueueMonitor, 'stats' | 'retryFailed'>;
   thresholds: AlertThresholds;
   onEnqueueError?: (err: unknown) => void;
+  /**
+   * The workflow engine (run control) and its starters; `engineMode` routes CRM requeues to it
+   * (ADR 0010).
+   */
+  workflows?: {
+    engineMode: boolean;
+    starters: LeadflowStarters;
+    engine?: Pick<WorkflowEngine, 'cancel' | 'pause' | 'resume' | 'retry'>;
+  };
 }): AdminService {
   function normalizeSubject(raw: RawSubject): Subject {
     const email = raw.email === undefined ? null : normalizeEmail(raw.email);
@@ -74,10 +110,37 @@ export function createAdminService({
   return {
     listLeads: (filters) => listLeads(db, filters),
     getLead: (leadId) => getLead(db, leadId),
+    leadWorkflows: (leadId) => getLeadWorkflows(db, leadId),
+    listWorkflowRuns: (filters) => listRuns(db, filters),
+    workflowRun: (runId) => getRunDetail(db, runId),
+    workflowMetrics: (windowMs) => workflowMetrics(db, { windowMs }),
+    workflowRecovery: () => recoveryStatus(db),
+    async controlWorkflowRun(runId, action, reason) {
+      const engine = workflows?.engine;
+      if (!engine) throw new Error('workflow run control needs the workflow engine');
+      const run = await db.workflowRun.findUnique({ where: { id: runId }, select: { id: true } });
+      if (!run) return { status: 'not_found' };
+      try {
+        const change =
+          action === 'cancel'
+            ? await engine.cancel(runId, reason ?? 'cancelled by an operator')
+            : await engine[action](runId);
+        return { status: 'ok', ...change };
+      } catch (err) {
+        if (err instanceof InvalidTransitionError) return { status: 'conflict', current: err.from };
+        throw err;
+      }
+    },
     pauseEnrollment: (id, reason) => pauseEnrollment(db, id, reason),
     async resumeEnrollment(id) {
-      const { job, ...outcome } = await resumeEnrollment(db, id);
+      // An engine enrollment resumes on the engine (in the same transaction), whatever the mode.
+      const { job, engine, ...outcome } = await resumeEnrollment(db, id, new Date(), {
+        startEngineStep: workflows
+          ? (tx, step, leadId) => workflows.starters.startFollowUp(tx, step, leadId)
+          : undefined,
+      });
       if (!job) return outcome;
+      if (engine) return { ...outcome, queued: true };
       try {
         await queue.enqueueFollowUpStep(job);
         return { ...outcome, queued: true };
@@ -88,7 +151,13 @@ export function createAdminService({
     },
     queueStats: () => monitor.stats(),
     retryFailed: (name) => monitor.retryFailed(name),
-    requeueCrmDeadLetters: (leadIds) => requeueDeadLetters(db, queue, leadIds),
+    requeueCrmDeadLetters: (leadIds) =>
+      requeueDeadLetters(
+        db,
+        queue,
+        leadIds,
+        workflows?.engineMode ? (leadId) => workflows.starters.startCrmSync(leadId) : undefined,
+      ),
     metrics: (range) => computeMetrics(db, range),
     alerts: () => evaluateAlerts({ db, monitor, thresholds }),
     exportSubject: (raw) => exportSubject(db, normalizeSubject(raw)),

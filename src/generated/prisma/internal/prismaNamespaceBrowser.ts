@@ -59,7 +59,12 @@ export const ModelName = {
   Template: 'Template',
   ConsentRecord: 'ConsentRecord',
   Suppression: 'Suppression',
-  Erasure: 'Erasure'
+  Erasure: 'Erasure',
+  WorkflowRun: 'WorkflowRun',
+  WorkflowStep: 'WorkflowStep',
+  StepAttempt: 'StepAttempt',
+  WorkflowWorker: 'WorkflowWorker',
+  OutboxMessage: 'OutboxMessage'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -205,6 +210,99 @@ export const ErasureScalarFieldEnum = {
 } as const
 
 export type ErasureScalarFieldEnum = (typeof ErasureScalarFieldEnum)[keyof typeof ErasureScalarFieldEnum]
+
+
+export const WorkflowRunScalarFieldEnum = {
+  id: 'id',
+  type: 'type',
+  version: 'version',
+  idempotencyKey: 'idempotencyKey',
+  singletonKey: 'singletonKey',
+  state: 'state',
+  subjectType: 'subjectType',
+  subjectId: 'subjectId',
+  correlationId: 'correlationId',
+  input: 'input',
+  result: 'result',
+  error: 'error',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt',
+  finishedAt: 'finishedAt'
+} as const
+
+export type WorkflowRunScalarFieldEnum = (typeof WorkflowRunScalarFieldEnum)[keyof typeof WorkflowRunScalarFieldEnum]
+
+
+export const WorkflowStepScalarFieldEnum = {
+  id: 'id',
+  runId: 'runId',
+  key: 'key',
+  handler: 'handler',
+  state: 'state',
+  input: 'input',
+  output: 'output',
+  availableAt: 'availableAt',
+  attempts: 'attempts',
+  failures: 'failures',
+  maxAttempts: 'maxAttempts',
+  leaseVersion: 'leaseVersion',
+  leaseOwner: 'leaseOwner',
+  leaseExpiresAt: 'leaseExpiresAt',
+  lastError: 'lastError',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt',
+  finishedAt: 'finishedAt'
+} as const
+
+export type WorkflowStepScalarFieldEnum = (typeof WorkflowStepScalarFieldEnum)[keyof typeof WorkflowStepScalarFieldEnum]
+
+
+export const StepAttemptScalarFieldEnum = {
+  id: 'id',
+  stepId: 'stepId',
+  runId: 'runId',
+  number: 'number',
+  workerId: 'workerId',
+  leaseVersion: 'leaseVersion',
+  outcome: 'outcome',
+  error: 'error',
+  outcomeUnknown: 'outcomeUnknown',
+  startedAt: 'startedAt',
+  finishedAt: 'finishedAt',
+  retryAt: 'retryAt',
+  metadata: 'metadata'
+} as const
+
+export type StepAttemptScalarFieldEnum = (typeof StepAttemptScalarFieldEnum)[keyof typeof StepAttemptScalarFieldEnum]
+
+
+export const WorkflowWorkerScalarFieldEnum = {
+  id: 'id',
+  host: 'host',
+  pid: 'pid',
+  workflows: 'workflows',
+  startedAt: 'startedAt',
+  heartbeatAt: 'heartbeatAt',
+  stoppedAt: 'stoppedAt'
+} as const
+
+export type WorkflowWorkerScalarFieldEnum = (typeof WorkflowWorkerScalarFieldEnum)[keyof typeof WorkflowWorkerScalarFieldEnum]
+
+
+export const OutboxMessageScalarFieldEnum = {
+  id: 'id',
+  runId: 'runId',
+  topic: 'topic',
+  messageKey: 'messageKey',
+  payload: 'payload',
+  availableAt: 'availableAt',
+  attempts: 'attempts',
+  lastError: 'lastError',
+  dispatchedAt: 'dispatchedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type OutboxMessageScalarFieldEnum = (typeof OutboxMessageScalarFieldEnum)[keyof typeof OutboxMessageScalarFieldEnum]
 
 
 export const SortOrder = {

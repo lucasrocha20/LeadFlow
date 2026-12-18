@@ -184,6 +184,8 @@ export async function requeueDeadLetters(
   db: Db,
   queue: Pick<JobQueue, 'enqueueCrmSync' | 'clearCrmDeadLetters'>,
   leadIds?: string[],
+  /** Engine mode: start a `crm-sync` run instead of a legacy job. */
+  startSync?: (leadId: string) => Promise<unknown>,
 ): Promise<number> {
   const { count } = await db.lead.updateMany({
     where: { crmSyncFailedAt: { not: null }, ...(leadIds && { id: { in: leadIds } }) },
@@ -191,7 +193,10 @@ export async function requeueDeadLetters(
   });
   await queue.clearCrmDeadLetters(leadIds);
   // Specific leads go right away; otherwise the next sweep picks them all up.
-  for (const leadId of leadIds ?? []) await queue.enqueueCrmSync({ leadId });
+  for (const leadId of leadIds ?? []) {
+    if (startSync) await startSync(leadId);
+    else await queue.enqueueCrmSync({ leadId });
+  }
   return count;
 }
 
