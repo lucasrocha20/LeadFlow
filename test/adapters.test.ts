@@ -5,6 +5,8 @@ import { websiteFormAdapter } from '../src/capture/adapters/website.js';
 import { PHONES, readFixture } from './fixtures/synthetic.js';
 
 const fixture = (name: string) => Buffer.from(readFixture(name));
+// The Typeform response id; the payload carries it in `form_response.token`.
+const RESPONSE_ID = 'fixture-response-1';
 
 describe('typeformAdapter', () => {
   const adapter = typeformAdapter({ secret: 'tf-secret', defaultCountry: 'BR' });
@@ -30,7 +32,7 @@ describe('typeformAdapter', () => {
 
   it('normalizes a form response', () => {
     expect(adapter.normalize(JSON.parse(rawBody.toString()))).toEqual({
-      externalId: 'fixture-response-1',
+      externalId: RESPONSE_ID,
       firstName: 'Maria',
       lastName: 'da Silva',
       email: 'maria.silva@acme.example',
@@ -48,7 +50,7 @@ describe('typeformAdapter', () => {
       consentMessaging: true,
       consentEvidence: {
         formId: 'LFform01',
-        responseToken: 'fixture-response-1',
+        responseToken: RESPONSE_ID,
         submittedAt: '2026-09-23T12:00:00Z',
         questions: [
           {

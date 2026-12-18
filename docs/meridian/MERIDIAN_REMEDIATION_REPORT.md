@@ -95,7 +95,7 @@ No history was rewritten and nothing was pushed. Left untracked and unchanged, a
 - **What it leaves out:** `.env`, `node_modules`, `dist`, keys, logs, databases and the untracked briefs.
 - **Checks:** its file list is compared with `git ls-tree` and its contents are secret-scanned after creation. The same tree minus this report (commit `6dc5195`) passed the full offline verification (§7).
 
-**Needs your decision:** `.claude/MERIDIAN_READINESS.md` is tracked, so it's included, and it reproduces Meridian's environment and submission text. If you may not share that text, remove it from git, or rebuild the archive with `git archive --format=zip -o leadflow-meridian.zip HEAD -- . ':!.claude/MERIDIAN_READINESS.md'`.
+**Resolved since:** the brief file in `.claude/` was removed from the repository (commit `aa9af17`), so no program text is included.
 
 ## 7. Commands executed and actual results
 
@@ -152,7 +152,7 @@ Also run (main working tree, Node 24, Compose services):
 **Owner confirmations (mandatory under P1; can't be verified from the repository):**
 
 1. LeadFlow is personally owned, with no employer or client rights over it.
-2. `.claude/MERIDIAN_READINESS.md` may be shared (or remove it; see §6).
+2. ~~`.claude/MERIDIAN_READINESS.md` may be shared~~: removed from the repository (commit `aa9af17`).
 3. Meridian's rules on AI-assisted development (disclosed via `.claude/CLAUDE.md` and commit trailers).
 
 **Not verified:**
@@ -174,4 +174,4 @@ Also run (main working tree, Node 24, Compose services):
 
 Every technical P0 and P1 requirement is resolved and verified: offline installation without Prisma's server, committed remediation, Meridian scope, and a verified archive. The project installs, migrates, starts and passes all 431 tests with no network on Node 22 with native PostgreSQL and Redis.
 
-Once you confirm points 1–3 (and decide about `.claude/MERIDIAN_READINESS.md`), the status becomes **READY WITH DOCUMENTED LIMITATIONS**. The limitations are the partly implemented milestones (DLQ beyond CRM, the state machine, the provider at-least-once window, the metrics endpoint), all documented in `.claude/PLAN.md` with acceptance criteria.
+Once you confirm points 1 and 3, the status becomes **READY WITH DOCUMENTED LIMITATIONS**. The limitations are the partly implemented milestones (DLQ beyond CRM, the state machine, the provider at-least-once window, the metrics endpoint), all documented in `.claude/PLAN.md` with acceptance criteria.

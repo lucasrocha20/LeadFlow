@@ -26,14 +26,6 @@ form webhook ─▶ capture ─▶ qualification ─▶ first contact ─▶ fol
 
 ![Capture, scoring and first contact](docs/screenshots/terminal-capture.png)
 
-**Queue dashboard (Bull Board at `/admin/queues`).** Every pipeline stage is its own BullMQ queue. Delayed jobs are scheduled follow-ups and messages waiting out quiet hours.
-
-![Bull Board overview](docs/screenshots/bull-board-overview.png)
-
-**Job details.** Job ids come from the stage's dedupe key, which is what makes re-enqueueing safe.
-
-![message.send jobs](docs/screenshots/bull-board-message-send.png)
-
 **Lead timeline (admin API).** The audit trail for one lead: captured → scored (with the rules that matched) → enrolled in a follow-up sequence → message sent → synced to the CRM.
 
 ![Lead timeline](docs/screenshots/terminal-lead-timeline.png)

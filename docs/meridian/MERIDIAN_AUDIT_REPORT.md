@@ -16,7 +16,7 @@ This report does not declare the repository compliant. Items marked **NEEDS MANU
   - the 7 SQL migrations and the seed;
   - all documentation;
   - test fixtures (`test/fixtures/`) and test data inside test files.
-- **Images:** the 5 PNG screenshots, inspected visually and pixel by pixel.
+- **Images:** the 5 PNG screenshots (3 remain; the two Bull Board captures were later removed), inspected visually and pixel by pixel.
 - **Git history:** every line added in every commit, files deleted from history, and author and committer identities.
 - **Dependencies:** all 444 packages in `package-lock.json`, with their licenses.
 
@@ -65,9 +65,9 @@ Severity: **High** means a confirmed secret or real personal data; **Medium** me
 | T-1 | Repository license: MIT, © 2026 the owner                                                                                                                                                                                                                                                                                                                                              | —        | **OK**                          |
 | T-2 | Dependencies (444 packages): every runtime package is permissive (MIT 94, Apache-2.0 8, ISC 6, BlueOak-1.0.0 5, BSD-3-Clause 4, BSD-2-Clause 1, 0BSD 1). File-level copyleft only in dev tooling that is used unmodified and never shipped: `lightningcss` (MPL-2.0, via Vitest) and `elkjs` (EPL-2.0, via Prisma Studio). Nothing GPL, AGPL, LGPL, SSPL, BUSL, unknown or unlicensed. | Info     | **OK**                          |
 | T-3 | The Typeform fixture reused `form_id` and response `token` values that look like those in Typeform's public webhook documentation (recognized, not verified online). The rest of the payload was written for this project.                                                                                                                                                             | Low      | **Fixed** (made-up identifiers) |
-| T-4 | `.claude/MERIDIAN_READINESS.md` (committed) and `.claude/AUDIT_FOR_MERIDIAN.md` (untracked) reproduce Meridian's environment constraints and submission requirements. If that text was copied from Meridian program material, its inclusion needs to be allowed.                                                                                                                       | —        | **NEEDS MANUAL REVIEW**         |
+| T-4 | Program brief text was kept in `.claude/` during this audit. It has since been removed from the repository (commit `aa9af17`), and no doc restates it.                                                                                                                                                                                                                                 | —        | **Resolved** (removed)          |
 | T-5 | Large parts of the code and docs were written with an AI coding assistant (Claude Code), disclosed by `.claude/CLAUDE.md` and a `Co-Authored-By` trailer. That isn't third-party copyrighted material, but submission rules on AI-assisted work, if any, apply.                                                                                                                        | Info     | **NEEDS MANUAL REVIEW**         |
-| T-6 | Code and docs: no attribution, "adapted from" or provenance markers. `.gitignore` starts from GitHub's Node template (CC0-1.0). The screenshots are the owner's captures of LeadFlow, including the Bull Board UI (MIT). The README badges are linked from shields.io, not copied in.                                                                                                  | —        | **OK**                          |
+| T-6 | Code and docs: no attribution, "adapted from" or provenance markers. `.gitignore` starts from GitHub's Node template (CC0-1.0). The screenshots are the owner's captures of LeadFlow's own terminal output (the Bull Board UI captures were later removed). The README badges are linked from shields.io, not copied in.                                                               | —        | **OK**                          |
 
 ### Git history (inspected separately)
 
@@ -98,15 +98,15 @@ git archive --format=zip -o leadflow.zip HEAD     # tracked files only, no histo
 
 ## Final checklist
 
-| Requirement                                       | Result                       | Notes                                                                                                                                                 |
-| ------------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No confirmed secrets in the files being submitted | **PASS**                     | S-1. Submit via git so the local `.env` stays out (S-2).                                                                                              |
-| No secrets in git history                         | **PASS**                     | No credential was ever committed                                                                                                                      |
-| No real personal or confidential data             | **NEEDS MANUAL REVIEW**      | Addresses and screenshot fixed (P-1, P-4); phone numbers (P-3) and the owner's email in commit metadata (P-5) need a decision                         |
-| No employer-owned material                        | **NEEDS MANUAL REVIEW**      | No evidence found (E-1); only the owner can confirm (E-2)                                                                                             |
-| Third-party code and assets properly licensed     | **NEEDS MANUAL REVIEW**      | Dependencies and repository license pass (T-1, T-2); Typeform ids fixed (T-3); Meridian brief text (T-4) and AI-assistance rules (T-5) need the owner |
-| Test data is fictional                            | **PASS** with the P-3 caveat | Names and addresses fictional; phone numbers can't be guaranteed unassigned                                                                           |
-| The application can still be installed and tested | **PASS**                     | lint, format, typecheck, build and `doctor` pass; 315 unit + 91 integration + 15 E2E tests pass after remediation                                     |
-| Documentation accurately describes the project    | **PASS**                     | SECURITY_AUDIT.md corrected where this audit proved it wrong (see the remediation log)                                                                |
+| Requirement                                       | Result                       | Notes                                                                                                                                             |
+| ------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No confirmed secrets in the files being submitted | **PASS**                     | S-1. Submit via git so the local `.env` stays out (S-2).                                                                                          |
+| No secrets in git history                         | **PASS**                     | No credential was ever committed                                                                                                                  |
+| No real personal or confidential data             | **NEEDS MANUAL REVIEW**      | Addresses and screenshot fixed (P-1, P-4); phone numbers (P-3) and the owner's email in commit metadata (P-5) need a decision                     |
+| No employer-owned material                        | **NEEDS MANUAL REVIEW**      | No evidence found (E-1); only the owner can confirm (E-2)                                                                                         |
+| Third-party code and assets properly licensed     | **NEEDS MANUAL REVIEW**      | Dependencies and repository license pass (T-1, T-2); Typeform ids fixed (T-3); brief text removed (T-4); AI-assistance rules (T-5) need the owner |
+| Test data is fictional                            | **PASS** with the P-3 caveat | Names and addresses fictional; phone numbers can't be guaranteed unassigned                                                                       |
+| The application can still be installed and tested | **PASS**                     | lint, format, typecheck, build and `doctor` pass; 315 unit + 91 integration + 15 E2E tests pass after remediation                                 |
+| Documentation accurately describes the project    | **PASS**                     | SECURITY_AUDIT.md corrected where this audit proved it wrong (see the remediation log)                                                            |
 
-**Overall:** not declared compliant. No secret or real personal data was found, and the fixable low-severity items are fixed. Four items (P-3, P-5, E-2, T-4) and one informational item (T-5) depend on facts only the owner can confirm.
+**Overall:** not declared compliant. No secret or real personal data was found, and the fixable low-severity items are fixed. Three items (P-3, P-5, E-2) and one informational item (T-5) depend on facts only the owner can confirm.

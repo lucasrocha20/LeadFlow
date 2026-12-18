@@ -138,7 +138,7 @@ flowchart TD
       "id": "6f5404c3-1c50-46fc-a3e5-84056794d577",
       "type": "crm-sync",
       "state": "completed",
-      "idempotencyKey": "crm-sync:afc297ae-9f72-4451-9b57-e192120cfabc:1797605151876",
+      "idempotencyKey": "crm-sync:afc297ae-9f72-4451-9b57-e192120cfabc:<epoch-ms>",
       "singletonKey": "afc297ae-9f72-4451-9b57-e192120cfabc",
       "subjectType": "lead",
       "subjectId": "afc297ae-9f72-4451-9b57-e192120cfabc",

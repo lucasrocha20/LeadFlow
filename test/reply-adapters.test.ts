@@ -4,6 +4,10 @@ import { createReplyAdapters } from '../src/inbound/adapters/index.js';
 import { whatsappReplyAdapter, whatsappSignature } from '../src/inbound/adapters/whatsapp.js';
 import { PHONES } from './fixtures/synthetic.js';
 
+// WhatsApp sends Unix seconds as a string.
+const SENT_AT = new Date('2026-09-23T18:00:00Z');
+const SENT_AT_SECONDS = String(SENT_AT.getTime() / 1000);
+
 function whatsappPayload(messages: unknown[], statuses: unknown[] = []) {
   return {
     object: 'whatsapp_business_account',
@@ -44,7 +48,7 @@ describe('whatsappReplyAdapter', () => {
   });
 
   it('parses text, button and interactive replies, and media with empty text', () => {
-    const base = { from: PHONES.sp.waId, timestamp: '1790186400' };
+    const base = { from: PHONES.sp.waId, timestamp: SENT_AT_SECONDS };
     const messages = adapter.parse(
       whatsappPayload([
         { ...base, id: 'wamid.1', type: 'text', text: { body: 'Yes, call me' } },
@@ -64,7 +68,7 @@ describe('whatsappReplyAdapter', () => {
         externalId: 'wamid.1',
         from: PHONES.sp.e164,
         text: 'Yes, call me',
-        receivedAt: new Date(1790186400 * 1000),
+        receivedAt: SENT_AT,
       },
       expect.objectContaining({ externalId: 'wamid.2', text: 'Stop promotions' }),
       expect.objectContaining({ externalId: 'wamid.3', text: 'Talk now' }),

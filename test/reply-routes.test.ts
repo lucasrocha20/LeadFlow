@@ -55,7 +55,7 @@ describe('POST /webhooks/replies/:provider', () => {
                 {
                   from: PHONES.sp.waId,
                   id: 'wamid.1',
-                  timestamp: '1790186400',
+                  timestamp: String(Date.UTC(2026, 8, 23, 18) / 1000),
                   type: 'text',
                   text: { body: 'hi' },
                 },
