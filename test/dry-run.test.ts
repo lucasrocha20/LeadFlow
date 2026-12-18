@@ -21,6 +21,7 @@ import {
 } from '../src/dryRun/offline.js';
 import { fileRecorder, memoryRecorder } from '../src/dryRun/recorder.js';
 import type { CrmSyncJob } from '../src/queue.js';
+import { PHONES } from './fixtures/synthetic.js';
 
 const silent = pino({ enabled: false });
 const quiet = { info: () => {} };
@@ -47,7 +48,7 @@ const contact: CrmContact = {
 };
 
 const env = {
-  DATABASE_URL: 'postgresql://leadflow:leadflow@localhost:5432/leadflow',
+  DATABASE_URL: 'postgresql://leadflow@localhost:5432/leadflow',
   REDIS_URL: 'redis://localhost:6379',
 };
 
@@ -305,7 +306,7 @@ describe('dry-run makes no network requests', () => {
     await adapters.email!.send(request('e'));
     await adapters.whatsapp!.send({
       ...request('w'),
-      to: '+5511987654321',
+      to: PHONES.sp.e164,
       template: { ...emailTemplate, channel: 'whatsapp', subject: null, locale: 'en_US' },
     });
     const id = await crm.upsertContact(contact, null);

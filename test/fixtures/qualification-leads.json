@@ -3,8 +3,8 @@
     "name": "enterprise buyer on a free email",
     "expectedTier": "hot",
     "lead": {
-      "email": "lead-fixture-01@gmail.com",
-      "phone": "+5531991234567",
+      "email": "{{email:lead-fixture-01:gmail.com}}",
+      "phone": "{{phone:bh:e164}}",
       "company": "Mendes Engenharia",
       "fields": { "budget": 50000, "company_size": "1000+" }
     }
@@ -22,15 +22,15 @@
     "expectedTier": "cold",
     "lead": {
       "source": "website",
-      "email": "lead-fixture-03@hotmail.com",
-      "phone": "+5521998765432",
+      "email": "{{email:lead-fixture-03:hotmail.com}}",
+      "phone": "{{phone:rio:e164}}",
       "company": "Loja Bela"
     }
   },
   {
     "name": "just an email",
     "expectedTier": "cold",
-    "lead": { "email": "lead-fixture-04@yahoo.com.br" }
+    "lead": { "email": "{{email:lead-fixture-04:yahoo.com.br}}" }
   },
   {
     "name": "spam in the message",
@@ -43,14 +43,14 @@
   {
     "name": "disposable email address",
     "expectedTier": "disqualified",
-    "lead": { "email": "lead-fixture-06@mailinator.com", "phone": "+5511987654321" }
+    "lead": { "email": "{{email:lead-fixture-06:mailinator.com}}", "phone": "{{phone:sp:e164}}" }
   },
   {
     "name": "great fit but no consent",
     "expectedTier": "disqualified",
     "lead": {
       "email": "lead-fixture-07@bigcorp.example",
-      "phone": "+5511987654321",
+      "phone": "{{phone:sp:e164}}",
       "company": "BigCorp",
       "fields": { "budget": 100000, "company_size": "1000+" },
       "consentEmail": false,

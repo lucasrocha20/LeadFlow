@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildFacts, evaluate, scoreLead, type ScorableLead } from '../src/qualification/engine.js';
 import { loadScoringRules, parseScoringRules, type Condition } from '../src/qualification/rules.js';
+import { freeMail, PHONES } from './fixtures/synthetic.js';
 
 function lead(overrides: Partial<ScorableLead> = {}): ScorableLead {
   return {
     source: 'typeform',
     firstName: 'Ana',
     lastName: 'Souza',
-    email: 'lead-fixture-10@gmail.com',
+    email: freeMail('lead-fixture-10', 'gmail.com'),
     phone: null,
     company: null,
     timezone: null,
@@ -43,14 +44,16 @@ describe('buildFacts', () => {
       lead({ company: 'Acme', fields: { message: 'hello', tags: ['a', 'b'], size: 10 } }),
       noFreeDomains,
     );
-    expect(facts['text']).toBe('Ana\nSouza\nAcme\nlead-fixture-10@gmail.com\nhello\na\nb');
+    expect(facts['text']).toBe(
+      `Ana\nSouza\nAcme\n${freeMail('lead-fixture-10', 'gmail.com')}\nhello\na\nb`,
+    );
   });
 });
 
 describe('evaluate', () => {
   const facts = buildFacts(
     lead({
-      phone: '+5511987654321',
+      phone: PHONES.sp.e164,
       utm: { source: 'Google' },
       fields: { budget: '15000', size: 120, interests: ['CRM', 'WhatsApp'], empty: [] },
     }),
@@ -120,7 +123,7 @@ describe('scoreLead', () => {
   });
 
   it('sums the points of matching rules, including negative ones', () => {
-    const result = scoreLead(lead({ phone: '+5511987654321' }), rules);
+    const result = scoreLead(lead({ phone: PHONES.sp.e164 }), rules);
     expect(result).toEqual({
       score: 5,
       tier: 'cold',
@@ -134,16 +137,16 @@ describe('scoreLead', () => {
 
   it.each([
     [{ fields: { budget: 1 } }, 0, 'cold'],
-    [{ phone: '+5511987654321', fields: { budget: 1 } }, 10, 'warm'],
+    [{ phone: PHONES.sp.e164, fields: { budget: 1 } }, 10, 'warm'],
     [{ company: 'Acme', fields: { budget: 1 } }, 20, 'warm'],
-    [{ phone: '+5511987654321', company: 'Acme', fields: { budget: 1 } }, 30, 'hot'],
+    [{ phone: PHONES.sp.e164, company: 'Acme', fields: { budget: 1 } }, 30, 'hot'],
   ] as const)('maps %j to score %i → %s using the thresholds', (overrides, score, tier) => {
     expect(scoreLead(lead(overrides), rules)).toMatchObject({ score, tier });
   });
 
   it('disqualifies on any disqualifier, whatever the score, and lists them all', () => {
     const result = scoreLead(
-      lead({ email: null, phone: '+5511987654321', company: 'Casino Royale' }),
+      lead({ email: null, phone: PHONES.sp.e164, company: 'Casino Royale' }),
       rules,
     );
     expect(result.score).toBe(25);
@@ -161,8 +164,11 @@ describe('default rules (config/scoring.json)', () => {
   };
 
   const cases: Record<string, [Partial<ScorableLead>, Partial<ScorableLead>]> = {
-    'business-email': [{ email: 'ana@acme.example' }, { email: 'lead-fixture-11@hotmail.com' }],
-    'valid-phone': [{ phone: '+5511987654321' }, { phone: null }],
+    'business-email': [
+      { email: 'ana@acme.example' },
+      { email: freeMail('lead-fixture-11', 'hotmail.com') },
+    ],
+    'valid-phone': [{ phone: PHONES.sp.e164 }, { phone: null }],
     'has-company': [{ company: 'Acme' }, { company: null }],
     'budget-high': [{ fields: { budget: 10000 } }, { fields: { budget: 9999 } }],
     'budget-mid': [{ fields: { budget: '5k-10k' } }, { fields: { budget: 10000 } }],
@@ -174,13 +180,13 @@ describe('default rules (config/scoring.json)', () => {
     'paid-campaign': [{ utm: { medium: 'CPC' } }, { utm: { medium: 'organic' } }],
     'no-valid-contact': [
       { email: null, phone: null },
-      { email: null, phone: '+5511987654321' },
+      { email: null, phone: PHONES.sp.e164 },
     ],
     'no-consent': [
       { consentEmail: false, consentMessaging: false },
       { consentEmail: false, consentMessaging: true },
     ],
-    'blocked-domain': [{ email: 'x@mailinator.com' }, { email: 'x@acme.example' }],
+    'blocked-domain': [{ email: freeMail('x', 'mailinator.com') }, { email: 'x@acme.example' }],
     'spam-content': [
       { fields: { message: 'Best SEO services and backlinks' } },
       { fields: { message: 'We need a CRM integration' } },

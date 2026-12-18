@@ -141,7 +141,7 @@ function redisHint(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
   if (/ENOTFOUND|EAI_AGAIN/.test(message)) return 'The host name in REDIS_URL does not resolve.';
   if (/NOAUTH|WRONGPASS|invalid password/i.test(message)) {
-    return 'Check the password in REDIS_URL (redis://:<password>@host:port).';
+    return 'Check the password in REDIS_URL (it goes between `redis://:` and `@host:port`).';
   }
   return 'Is Redis running and listening on that host and port?';
 }

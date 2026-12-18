@@ -27,6 +27,7 @@ import {
 } from '../../src/queue.js';
 import { deleteKeys, testPrefix } from './support.js';
 import { fakeQueue, testAppDeps } from '../helpers.js';
+import { PHONES } from '../fixtures/synthetic.js';
 
 const databaseUrl = process.env['DATABASE_URL'];
 const redisUrl = process.env['REDIS_URL'];
@@ -582,7 +583,7 @@ describe.skipIf(!databaseUrl)('follow-up (database)', () => {
 
     it('ignores messages from unknown senders', async () => {
       const { handle } = inbound();
-      expect(await handle(whatsappReply('+5511900000000', 'hello?'))).toEqual({
+      expect(await handle(whatsappReply(PHONES.stranger.e164, 'hello?'))).toEqual({
         status: 'unmatched',
       });
     });

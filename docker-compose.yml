@@ -3,7 +3,10 @@ services:
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: leadflow
-      POSTGRES_PASSWORD: leadflow
+      # Local development only: the port is bound to 127.0.0.1, so only this machine can
+      # connect, and no password is needed (the URLs in .env.example carry none). A volume
+      # created before this setting keeps its password authentication.
+      POSTGRES_HOST_AUTH_METHOD: trust
       POSTGRES_DB: leadflow
     ports:
       - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'

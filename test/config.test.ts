@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
+import { withCredentials } from './fixtures/synthetic.js';
 
 const validEnv = {
-  DATABASE_URL: 'postgresql://leadflow:leadflow@localhost:5432/leadflow',
+  DATABASE_URL: 'postgresql://leadflow@localhost:5432/leadflow',
   REDIS_URL: 'redis://localhost:6379',
 };
 
@@ -25,11 +26,12 @@ describe('loadConfig', () => {
   });
 
   it('accepts native localhost URLs, including a Redis password and database index', () => {
+    const redisWithPassword = withCredentials('redis://127.0.0.1:6379/2', '', 's3cret');
     const config = loadConfig({
-      DATABASE_URL: 'postgresql://leadflow:pw@127.0.0.1:5432/leadflow?schema=public',
-      REDIS_URL: 'redis://:pw@127.0.0.1:6379/2',
+      DATABASE_URL: 'postgresql://leadflow@127.0.0.1:5432/leadflow?schema=public',
+      REDIS_URL: redisWithPassword,
     });
-    expect(config.REDIS_URL).toBe('redis://:pw@127.0.0.1:6379/2');
+    expect(config.REDIS_URL).toBe(redisWithPassword);
   });
 
   it('throws when DATABASE_URL is missing', () => {

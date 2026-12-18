@@ -34,7 +34,7 @@ These are **local development credentials**. Use your own values anywhere that i
 
 ```bash
 sudo -u postgres psql <<'SQL'
-CREATE ROLE leadflow WITH LOGIN PASSWORD 'leadflow' CREATEDB;
+CREATE ROLE leadflow WITH LOGIN CREATEDB;
 CREATE DATABASE leadflow OWNER leadflow;
 -- Separate database for the DB-backed tests (see "Tests" below).
 CREATE DATABASE leadflow_test OWNER leadflow;
@@ -43,7 +43,7 @@ SQL
 
 `CREATEDB` is only needed for Prisma's shadow database when you _author_ migrations (`npm run db:migrate`). Applying them (`npm run db:setup`) does not need it.
 
-If `psql` refuses a password login over TCP, make sure `pg_hba.conf` allows `scram-sha-256` (or `md5`) for `127.0.0.1/32` and `::1/128`. Recent PostgreSQL packages do this by default.
+The URLs in `.env.example` carry no password, which works where local TCP connections are trusted (Homebrew's PostgreSQL, for example). Most Linux packages require a password over TCP (`scram-sha-256` in `pg_hba.conf` for `127.0.0.1/32` and `::1/128`). In that case, set one with `sudo -u postgres psql -c '\password leadflow'` (it prompts, so the password never reaches your shell history), then add it to both database URLs in `.env`: after `postgresql://leadflow`, write a colon and the password, before the `@`.
 
 ## 3. Configure the environment
 
@@ -54,17 +54,17 @@ cp .env.example .env
 The defaults in `.env.example` already point at native services on the standard ports:
 
 ```bash
-DATABASE_URL=postgresql://leadflow:leadflow@localhost:5432/leadflow
+DATABASE_URL=postgresql://leadflow@localhost:5432/leadflow
 REDIS_URL=redis://localhost:6379
 ```
 
 Adjust them if your services differ:
 
-| Situation                   | Value                                                    |
-| --------------------------- | -------------------------------------------------------- |
-| Postgres on another port    | `postgresql://leadflow:leadflow@localhost:5433/leadflow` |
-| Redis with a password       | `redis://:<password>@localhost:6379`                     |
-| Redis database other than 0 | `redis://localhost:6379/2`                               |
+| Situation                   | Value                                            |
+| --------------------------- | ------------------------------------------------ |
+| Postgres on another port    | `postgresql://leadflow@localhost:5433/leadflow`  |
+| Redis with a password       | put it between `redis://:` and `@localhost:6379` |
+| Redis database other than 0 | `redis://localhost:6379/2`                       |
 
 `POSTGRES_PORT` and `REDIS_PORT` are only read by `docker-compose.yml`. The application ignores them.
 
@@ -165,7 +165,7 @@ Send `SIGINT` (Ctrl+C) or `SIGTERM`. Each process stops accepting work and waits
 | `… relation "…" does not exist` / `pending migration(s)`                                   | Run `npm run db:setup`.                                                                                                                                         |
 | `… refers to templates or sequences that don't match the database`                         | Run `npm run db:seed`.                                                                                                                                          |
 | `Redis check failed for localhost:6379 (REDIS_URL): connect ECONNREFUSED`                  | Redis isn't running, or listens elsewhere. Run `redis-cli -h <host> -p <port> ping`.                                                                            |
-| `… WRONGPASS` / `NOAUTH`                                                                   | Set the password in the URL: `redis://:<password>@host:port`.                                                                                                   |
+| `… WRONGPASS` / `NOAUTH`                                                                   | Set the password in `REDIS_URL`, between `redis://:` and `@host:port`.                                                                                          |
 | `Invalid environment configuration: … DATABASE_URL`                                        | Variable missing or malformed. With `npm start`/`node dist/…`, `.env` is not loaded automatically (see step 7).                                                 |
 | `IMPORTANT! Eviction policy is … It should be "noeviction"` (printed by BullMQ)            | Redis may evict queue keys under memory pressure. Set `maxmemory-policy noeviction` in `redis.conf`, or run `redis-cli CONFIG SET maxmemory-policy noeviction`. |
 | `EADDRINUSE`                                                                               | Another program uses `PORT`. Change `PORT` in `.env`.                                                                                                           |
@@ -187,7 +187,7 @@ npm run test:e2e          # the real API and worker, end to end
 Integration and E2E tests run only against the `leadflow_test` database created in step 2 and a Redis database the app doesn't use. Set both in `.env`:
 
 ```bash
-TEST_DATABASE_URL=postgresql://leadflow:leadflow@localhost:5432/leadflow_test
+TEST_DATABASE_URL=postgresql://leadflow@localhost:5432/leadflow_test
 TEST_REDIS_URL=redis://localhost:6379/1
 ```
 

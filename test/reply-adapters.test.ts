@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emailReplyAdapter } from '../src/inbound/adapters/email.js';
 import { createReplyAdapters } from '../src/inbound/adapters/index.js';
 import { whatsappReplyAdapter, whatsappSignature } from '../src/inbound/adapters/whatsapp.js';
+import { PHONES } from './fixtures/synthetic.js';
 
 function whatsappPayload(messages: unknown[], statuses: unknown[] = []) {
   return {
@@ -15,7 +16,7 @@ function whatsappPayload(messages: unknown[], statuses: unknown[] = []) {
             value: {
               messaging_product: 'whatsapp',
               metadata: { phone_number_id: '123' },
-              contacts: [{ wa_id: '5511987654321', profile: { name: 'Maria' } }],
+              contacts: [{ wa_id: PHONES.sp.waId, profile: { name: 'Maria' } }],
               messages,
               statuses,
             },
@@ -43,7 +44,7 @@ describe('whatsappReplyAdapter', () => {
   });
 
   it('parses text, button and interactive replies, and media with empty text', () => {
-    const base = { from: '5511987654321', timestamp: '1790186400' };
+    const base = { from: PHONES.sp.waId, timestamp: '1790186400' };
     const messages = adapter.parse(
       whatsappPayload([
         { ...base, id: 'wamid.1', type: 'text', text: { body: 'Yes, call me' } },
@@ -61,7 +62,7 @@ describe('whatsappReplyAdapter', () => {
       {
         channel: 'whatsapp',
         externalId: 'wamid.1',
-        from: '+5511987654321',
+        from: PHONES.sp.e164,
         text: 'Yes, call me',
         receivedAt: new Date(1790186400 * 1000),
       },

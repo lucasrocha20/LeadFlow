@@ -1,17 +1,17 @@
-import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { createFormAdapters } from '../src/capture/adapters/index.js';
 import { typeformSignature } from '../src/capture/adapters/typeform.js';
 import type { CaptureLead } from '../src/capture/captureLead.js';
 import { testAppDeps } from './helpers.js';
+import { readFixture } from './fixtures/synthetic.js';
 
 const formAdapters = createFormAdapters({
   DEFAULT_PHONE_COUNTRY: 'BR',
   FORM_WEBHOOK_SECRET: 'web-secret',
   TYPEFORM_WEBHOOK_SECRET: 'tf-secret',
 });
-const typeformBody = readFileSync(new URL('./fixtures/typeform.json', import.meta.url), 'utf8');
+const typeformBody = readFixture('typeform.json');
 
 let app: Awaited<ReturnType<typeof buildApp>> | undefined;
 

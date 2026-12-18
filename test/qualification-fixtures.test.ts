@@ -1,13 +1,12 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createFormAdapters } from '../src/capture/adapters/index.js';
 import type { LeadTier } from '../src/generated/prisma/client.js';
 import { scoreLead, type ScorableLead } from '../src/qualification/engine.js';
 import { loadScoringRules } from '../src/qualification/rules.js';
+import { readFixture } from './fixtures/synthetic.js';
 
 const rules = loadScoringRules('config/scoring.json');
-const json = (name: string): unknown =>
-  JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
+const json = (name: string): unknown => JSON.parse(readFixture(name));
 
 describe('fixture leads land in the expected tiers (default rules)', () => {
   const defaults: ScorableLead = {

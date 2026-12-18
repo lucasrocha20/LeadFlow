@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { hubspotAdapter } from '../src/crm/adapters/hubspot.js';
 import { createRateLimiter } from '../src/crm/rateLimiter.js';
 import { CrmNotFoundError, CrmPermanentError, CrmRateLimitError } from '../src/crm/types.js';
+import { PHONES } from './fixtures/synthetic.js';
 
 function fakeFetch(...responses: [number, unknown, Record<string, string>?][]) {
   const queue = [...responses];
@@ -21,7 +22,7 @@ function requests(fetchMock: ReturnType<typeof fakeFetch>) {
 
 const contact = {
   email: 'ana@acme.example',
-  phone: '+5511987654321',
+  phone: PHONES.sp.e164,
   firstName: 'Ana',
   lastName: null,
   company: 'Acme',
@@ -44,7 +45,7 @@ describe('hubspotAdapter', () => {
               id: 'ana@acme.example',
               properties: {
                 email: 'ana@acme.example',
-                phone: '+5511987654321',
+                phone: PHONES.sp.e164,
                 firstname: 'Ana',
                 company: 'Acme',
               },

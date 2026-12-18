@@ -42,15 +42,15 @@ Both processes are single Node.js processes. No CPU, memory or throughput figure
 
 ### Core
 
-| Variable              | Default       | Description                                                                                    |
-| --------------------- | ------------- | ---------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`        | **required**  | `postgresql://user:password@host:port/database`                                                |
-| `REDIS_URL`           | **required**  | `redis://[:password@]host:port[/db]` (`rediss://` for TLS)                                     |
-| `NODE_ENV`            | `development` | `development` (pretty logs), `production` (JSON logs) or `test` (logging off)                  |
-| `HOST`                | `0.0.0.0`     | API listen address                                                                             |
-| `PORT`                | `3000`        | API listen port                                                                                |
-| `LOG_LEVEL`           | `info`        | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                 |
-| `SHUTDOWN_TIMEOUT_MS` | `30000`       | On SIGINT/SIGTERM, how long to wait for in-flight requests and jobs before exiting with code 1 |
+| Variable              | Default       | Description                                                                                                           |
+| --------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`        | **required**  | PostgreSQL URL: `postgresql://`, then the user (and `:` plus the password, if any) and `@`, then `host:port/database` |
+| `REDIS_URL`           | **required**  | `redis://host:port/db`; a password goes between `redis://:` and `@host` (`rediss://` for TLS)                         |
+| `NODE_ENV`            | `development` | `development` (pretty logs), `production` (JSON logs) or `test` (logging off)                                         |
+| `HOST`                | `0.0.0.0`     | API listen address                                                                                                    |
+| `PORT`                | `3000`        | API listen port                                                                                                       |
+| `LOG_LEVEL`           | `info`        | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                        |
+| `SHUTDOWN_TIMEOUT_MS` | `30000`       | On SIGINT/SIGTERM, how long to wait for in-flight requests and jobs before exiting with code 1                        |
 
 ### HTTP
 

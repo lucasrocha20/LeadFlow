@@ -9,6 +9,7 @@ import { buildApp } from '../src/app.js';
 import { createFormAdapters } from '../src/capture/adapters/index.js';
 import { loggerOptions, maskAddress, redactUrl } from '../src/logger.js';
 import { testAppDeps } from './helpers.js';
+import { PHONES } from './fixtures/synthetic.js';
 
 /** The production logger options, writing to memory. */
 function capturedLogs() {
@@ -45,7 +46,7 @@ describe('redactUrl', () => {
 describe('maskAddress', () => {
   it('keeps just enough to tell addresses apart', () => {
     expect(maskAddress('ana.souza@example.com')).toBe('a***@example.com');
-    expect(maskAddress('+5511987654321')).toBe('+55*******4321');
+    expect(maskAddress(PHONES.sp.e164)).toBe('+55*******4321');
     expect(maskAddress('12345')).toBe('***');
     expect(maskAddress(null)).toBeNull();
   });

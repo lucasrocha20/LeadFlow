@@ -21,7 +21,7 @@ export function redactUrl(url: string): string {
   return `${url.slice(0, q)}?${keys.join('&')}`;
 }
 
-/** `ana.souza@example.com` → `a***@example.com`; `+5511987654321` → `+55*******4321`. */
+/** `ana.souza@example.com` → `a***@example.com`; a phone number keeps its country code and last four digits (`+55*******4321`). */
 export function maskAddress(address: string | null | undefined): string | null {
   if (!address) return null;
   const at = address.indexOf('@');

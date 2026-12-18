@@ -5,6 +5,7 @@ import { whatsappSignature } from '../src/inbound/adapters/whatsapp.js';
 import type { HandleInbound } from '../src/inbound/handleInbound.js';
 import { unsubscribeToken, verifyUnsubscribeToken } from '../src/inbound/unsubscribe.js';
 import { testAppDeps } from './helpers.js';
+import { PHONES } from './fixtures/synthetic.js';
 
 let app: Awaited<ReturnType<typeof buildApp>> | undefined;
 
@@ -52,7 +53,7 @@ describe('POST /webhooks/replies/:provider', () => {
             value: {
               messages: [
                 {
-                  from: '5511987654321',
+                  from: PHONES.sp.waId,
                   id: 'wamid.1',
                   timestamp: '1790186400',
                   type: 'text',
@@ -86,7 +87,7 @@ describe('POST /webhooks/replies/:provider', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ status: 'ok', results: [{ status: 'unmatched' }] });
     expect(handleInbound).toHaveBeenCalledWith(
-      expect.objectContaining({ channel: 'whatsapp', from: '+5511987654321', text: 'hi' }),
+      expect.objectContaining({ channel: 'whatsapp', from: PHONES.sp.e164, text: 'hi' }),
     );
   });
 

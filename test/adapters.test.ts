@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createFormAdapters } from '../src/capture/adapters/index.js';
 import { typeformAdapter, typeformSignature } from '../src/capture/adapters/typeform.js';
 import { websiteFormAdapter } from '../src/capture/adapters/website.js';
+import { PHONES, readFixture } from './fixtures/synthetic.js';
 
-const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
+const fixture = (name: string) => Buffer.from(readFixture(name));
 
 describe('typeformAdapter', () => {
   const adapter = typeformAdapter({ secret: 'tf-secret', defaultCountry: 'BR' });
@@ -30,11 +30,11 @@ describe('typeformAdapter', () => {
 
   it('normalizes a form response', () => {
     expect(adapter.normalize(JSON.parse(rawBody.toString()))).toEqual({
-      externalId: 'fixture-response-token-0001',
+      externalId: 'fixture-response-1',
       firstName: 'Maria',
       lastName: 'da Silva',
       email: 'maria.silva@acme.example',
-      phone: '+5511987654321',
+      phone: PHONES.sp.e164,
       company: 'Acme Ltda',
       timezone: null,
       utm: { source: 'google', medium: 'cpc', campaign: 'spring-launch' },
@@ -48,7 +48,7 @@ describe('typeformAdapter', () => {
       consentMessaging: true,
       consentEvidence: {
         formId: 'LFform01',
-        responseToken: 'fixture-response-token-0001',
+        responseToken: 'fixture-response-1',
         submittedAt: '2026-09-23T12:00:00Z',
         questions: [
           {
@@ -83,7 +83,7 @@ describe('websiteFormAdapter', () => {
       firstName: 'João',
       lastName: 'Pereira',
       email: 'joao@example.com',
-      phone: '+5521998765432',
+      phone: PHONES.rio.e164,
       company: 'Pereira & Filhos',
       timezone: 'America/Sao_Paulo',
       utm: { source: 'newsletter', campaign: 'sept' },

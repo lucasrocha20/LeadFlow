@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { resolveTestTargets } from './setup/guard.js';
+import { withCredentials } from './fixtures/synthetic.js';
 
 const ok = {
-  TEST_DATABASE_URL: 'postgresql://leadflow:pw@localhost:5432/leadflow_test',
+  TEST_DATABASE_URL: 'postgresql://leadflow@localhost:5432/leadflow_test',
   TEST_REDIS_URL: 'redis://localhost:6379/1',
-  DATABASE_URL: 'postgresql://leadflow:pw@localhost:5432/leadflow',
+  DATABASE_URL: 'postgresql://leadflow@localhost:5432/leadflow',
   REDIS_URL: 'redis://localhost:6379',
 };
 
@@ -28,10 +29,10 @@ describe('integration/E2E test guard', () => {
 
   it('refuses a database whose name does not end in _test', () => {
     expect(() =>
-      resolveTestTargets({ ...ok, TEST_DATABASE_URL: 'postgresql://u:p@localhost/leadflow' }),
+      resolveTestTargets({ ...ok, TEST_DATABASE_URL: 'postgresql://u@localhost/leadflow' }),
     ).toThrow(/database "leadflow"[\s\S]*_test/);
     expect(() =>
-      resolveTestTargets({ ...ok, TEST_DATABASE_URL: 'postgresql://u:p@localhost/test_leadflow' }),
+      resolveTestTargets({ ...ok, TEST_DATABASE_URL: 'postgresql://u@localhost/test_leadflow' }),
     ).toThrow(/_test/);
   });
 
@@ -39,7 +40,7 @@ describe('integration/E2E test guard', () => {
     expect(() =>
       resolveTestTargets({
         ...ok,
-        DATABASE_URL: 'postgresql://other:creds@localhost:5432/leadflow_test',
+        DATABASE_URL: 'postgresql://other@localhost:5432/leadflow_test',
       }),
     ).toThrow(/same database \(localhost:5432\/leadflow_test\)/);
   });
@@ -72,8 +73,8 @@ describe('integration/E2E test guard', () => {
       try {
         resolveTestTargets({
           ...ok,
-          DATABASE_URL: 'postgresql://u:s3cret@localhost/leadflow_test',
-          TEST_DATABASE_URL: 'postgresql://u:s3cret@localhost/leadflow_test',
+          DATABASE_URL: withCredentials('postgresql://localhost/leadflow_test', 'u', 's3cret'),
+          TEST_DATABASE_URL: withCredentials('postgresql://localhost/leadflow_test', 'u', 's3cret'),
         });
       } catch (e) {
         return e as Error;

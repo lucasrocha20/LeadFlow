@@ -3,6 +3,7 @@ import { dryRunAdapter } from '../src/contact/adapters/dryRun.js';
 import { resendAdapter } from '../src/contact/adapters/resend.js';
 import { PermanentSendError, type MessageTemplate } from '../src/contact/adapters/types.js';
 import { whatsappAdapter } from '../src/contact/adapters/whatsapp.js';
+import { PHONES } from './fixtures/synthetic.js';
 
 const emailTemplate: MessageTemplate = {
   name: 'first_contact_email',
@@ -98,7 +99,7 @@ describe('resendAdapter', () => {
 describe('whatsappAdapter', () => {
   const send = (fetchMock: typeof fetch, template = whatsappTemplate) =>
     whatsappAdapter({ accessToken: 'token', phoneNumberId: '123', fetch: fetchMock }).send({
-      to: '+5511987654321',
+      to: PHONES.sp.e164,
       template,
       vars,
       idempotencyKey: 'k',
@@ -112,7 +113,7 @@ describe('whatsappAdapter', () => {
     expect(headers.authorization).toBe('Bearer token');
     expect(body).toEqual({
       messaging_product: 'whatsapp',
-      to: '5511987654321',
+      to: PHONES.sp.waId,
       type: 'template',
       template: {
         name: 'first_contact_whatsapp',

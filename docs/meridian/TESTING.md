@@ -46,7 +46,7 @@ Integration and E2E tests write and delete rows and Redis keys. They therefore r
 
 ```bash
 # .env (or the environment)
-TEST_DATABASE_URL=postgresql://leadflow:leadflow@localhost:5432/leadflow_test
+TEST_DATABASE_URL=postgresql://leadflow@localhost:5432/leadflow_test
 TEST_REDIS_URL=redis://localhost:6379/1
 ```
 
@@ -99,7 +99,7 @@ Nothing is skipped silently. Without the test variables, an integration or E2E r
 
 ```
 Error: Refusing to run integration/E2E tests:
-- TEST_DATABASE_URL is not set. Point it at a dedicated test database, e.g. postgresql://leadflow:leadflow@localhost:5432/leadflow_test
+- TEST_DATABASE_URL is not set. Point it at a dedicated test database, e.g. postgresql://leadflow@localhost:5432/leadflow_test
 - TEST_REDIS_URL is not set. Point it at a Redis database the app does not use, e.g. redis://localhost:6379/1
 See docs/meridian/TESTING.md.
 ```

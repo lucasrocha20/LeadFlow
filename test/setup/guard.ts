@@ -52,7 +52,7 @@ export function resolveTestTargets(env: Env): TestTargets {
   if (!dbUrl) {
     problems.push(
       'TEST_DATABASE_URL is not set. Point it at a dedicated test database, e.g. ' +
-        'postgresql://leadflow:leadflow@localhost:5432/leadflow_test',
+        'postgresql://leadflow@localhost:5432/leadflow_test',
     );
   } else {
     const target = postgresTarget(dbUrl);

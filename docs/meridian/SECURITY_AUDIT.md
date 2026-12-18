@@ -100,7 +100,7 @@ All test data was synthetic, and it is never contacted: tests use fakes or dry-r
 - Addresses that must stay on real free-mail or disposable domains, because the scoring rules match on them (`gmail.com`, `hotmail.com`, `yahoo.com.br`, `mailinator.com`), now have unmistakably synthetic local parts (`lead-fixture-NN`).
 - A later submission audit ([MERIDIAN_AUDIT_REPORT.md](MERIDIAN_AUDIT_REPORT.md)) found a few addresses this pass had missed (`.env.example` comment, `a@b.co`, a consent `pageUrl`, two short free-mail addresses) and moved them to reserved domains or `lead-fixture-NN@` local parts.
 
-Phone numbers in tests are random Brazilian mobile numbers, or `+5511987654321`, a well-known placeholder. They're never dialed: no real messaging provider runs in any test, and offline mode blocks it. Accepted and documented.
+Phone numbers in tests are random Brazilian mobile numbers, or a few fixed ones assembled at runtime in `test/fixtures/synthetic.ts` (no phone-shaped literal in the source). They're never dialed: no real messaging provider runs in any test, and offline mode blocks it. Accepted and documented.
 
 The README screenshots (`docs/screenshots/`) were inspected: synthetic names, the webhook secret shown as `****`, the admin token as `$ADMIN_TOKEN`. They're left as they are.
 
@@ -109,7 +109,7 @@ The README screenshots (`docs/screenshots/`) were inspected: synthetic names, th
 **Secrets and environment.**
 
 - `.env` is gitignored (`.env`, `.env.*`, except `.env.example`), was **never committed** (checked across all 10 commits), and is excluded from Docker images (`.dockerignore`).
-- `.env.example` contains only empty placeholders and local-development defaults (`leadflow:leadflow@localhost`).
+- `.env.example` contains only empty placeholders and local-development defaults (`localhost` URLs without credentials; Compose trusts local connections on `127.0.0.1`).
 - The git-history scan looked for AWS keys, private keys, Slack tokens and webhooks, GitHub tokens, HubSpot private-app tokens, Resend keys, Meta tokens, Stripe keys, and generic `secret/token/password = <long value>` assignments. It found 4 hits, all placeholders: test secrets (`e2e-…`), README examples (`my-admin-token-…`), a computed test token, and a Typeform sample `responseToken` (a response id, not a credential).
 - Config validation errors name the setting but never echo its value (_verified_ with deliberately invalid secrets).
 - The local developer `.env` (untracked) contains values for several webhook and app secrets. Not assessed and not reproduced. They are local-only and must not be reused in shared environments.

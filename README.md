@@ -168,12 +168,12 @@ Then start PostgreSQL and Redis in one of two ways:
 - **Natively (no Docker).** Install and start both services, then create the database:
 
   ```bash
-  sudo -u postgres psql -c "CREATE ROLE leadflow WITH LOGIN PASSWORD 'leadflow' CREATEDB;"
+  sudo -u postgres psql -c "CREATE ROLE leadflow WITH LOGIN CREATEDB;"
   sudo -u postgres createdb -O leadflow leadflow
   sudo -u postgres createdb -O leadflow leadflow_test   # for the integration/E2E tests
   ```
 
-  The defaults in `.env` already point at `localhost:5432` and `localhost:6379`. Step-by-step instructions, including installing the services: [docs/meridian/NATIVE_SETUP.md](docs/meridian/NATIVE_SETUP.md).
+  The defaults in `.env` already point at `localhost:5432` and `localhost:6379`, without a password; if your PostgreSQL requires one over TCP, see the native setup guide. Step-by-step instructions, including installing the services: [docs/meridian/NATIVE_SETUP.md](docs/meridian/NATIVE_SETUP.md).
 
 - **With Docker (optional):**
 
@@ -191,7 +191,8 @@ Webhooks and the admin area are off until their secret is set. Edit `.env`:
 ```bash
 FORM_WEBHOOK_SECRET=my-form-secret
 REPLY_WEBHOOK_SECRET=my-reply-secret
-ADMIN_TOKEN=my-admin-token-at-least-24-chars
+# At least 24 characters; generate one with: openssl rand -hex 16
+ADMIN_TOKEN=
 ```
 
 Keep `MESSAGING_PROVIDER`, `EMAIL_PROVIDER` and `CRM_PROVIDER` on `dry-run` for now. Nothing is really sent:
@@ -232,7 +233,6 @@ curl -X POST localhost:3000/webhooks/forms/website \
     "submissionId": "demo-1",
     "name": "Ana Souza",
     "email": "ana@acme-demo.example",
-    "phone": "+55 11 91234-5678",
     "company": "Acme",
     "consentEmail": true,
     "consentMessaging": true,
@@ -241,7 +241,7 @@ curl -X POST localhost:3000/webhooks/forms/website \
   }'
 ```
 
-In the worker terminal you'll see `lead scored` (score 100, tier `hot`), `first contact planned`, and one `dry-run message` per message sent (the recipient masked). The rendered messages are in `var/dry-run.jsonl`. Send the same request again and the response says `"duplicate": true`.
+In the worker terminal you'll see `lead scored` (score 90, tier `hot`; add a `phone` with a Brazilian mobile number for 100 and a WhatsApp first contact too), `first contact planned`, and one `dry-run message` per message sent (the recipient masked). The rendered messages are in `var/dry-run.jsonl`. Send the same request again and the response says `"duplicate": true`.
 
 **2. Try other profiles.** Change the payload to see qualification at work:
 
@@ -265,7 +265,7 @@ Reply with `"text": "STOP"` instead to see the opt-out: consent is withdrawn and
 **4. Inspect it**
 
 ```bash
-TOKEN=my-admin-token-at-least-24-chars
+TOKEN=$(grep '^ADMIN_TOKEN=' .env | cut -d= -f2)
 curl -u admin:$TOKEN localhost:3000/admin/api/leads             # list
 curl -u admin:$TOKEN localhost:3000/admin/api/leads/<leadId>    # timeline + enrollments
 curl -u admin:$TOKEN localhost:3000/admin/api/metrics           # funnel metrics

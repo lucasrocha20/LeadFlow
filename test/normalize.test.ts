@@ -8,6 +8,7 @@ import {
   safeEqual,
   splitName,
 } from '../src/capture/normalize.js';
+import { PHONES, US_PHONE } from './fixtures/synthetic.js';
 
 describe('normalizeEmail', () => {
   it('trims and lowercases', () => {
@@ -21,11 +22,11 @@ describe('normalizeEmail', () => {
 
 describe('normalizePhone', () => {
   it('converts a national number using the default country', () => {
-    expect(normalizePhone('(11) 98765-4321', 'BR')).toBe('+5511987654321');
+    expect(normalizePhone(PHONES.sp.national, 'BR')).toBe(PHONES.sp.e164);
   });
 
   it('keeps the country of an international number', () => {
-    expect(normalizePhone('+1 (415) 555-2671', 'BR')).toBe('+14155552671');
+    expect(normalizePhone(US_PHONE.display, 'BR')).toBe(US_PHONE.e164);
   });
 
   it.each([undefined, '', '123', 'call me'])('returns null for %j', (value) => {

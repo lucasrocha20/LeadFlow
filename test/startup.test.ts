@@ -11,6 +11,7 @@ import {
   gracefulShutdown,
   postgresProblem,
 } from '../src/startup.js';
+import { withCredentials } from './fixtures/synthetic.js';
 
 // The shape of Prisma's driver adapter errors (observed with @prisma/adapter-pg 7).
 function adapterError(cause: Record<string, unknown>) {
@@ -30,10 +31,12 @@ afterEach(() => {
 
 describe('describeTarget', () => {
   it('drops credentials and keeps host, port and database', () => {
-    expect(describeTarget('postgresql://user:s3cret@db.local:6543/leadflow')).toBe(
-      'db.local:6543/leadflow',
+    expect(
+      describeTarget(withCredentials('postgresql://db.local:6543/leadflow', 'user', 's3cret')),
+    ).toBe('db.local:6543/leadflow');
+    expect(describeTarget(withCredentials('redis://localhost:6380', '', 's3cret'))).toBe(
+      'localhost:6380',
     );
-    expect(describeTarget('redis://:s3cret@localhost:6380')).toBe('localhost:6380');
   });
 
   it('fills in the default ports', () => {
@@ -65,7 +68,7 @@ describe('postgresProblem', () => {
 });
 
 describe('checkPostgres', () => {
-  const url = 'postgresql://leadflow:s3cret@localhost:5433/leadflow';
+  const url = withCredentials('postgresql://localhost:5433/leadflow', 'leadflow', 's3cret');
   const dbFailingWith = (err: unknown) =>
     ({ $queryRaw: () => Promise.reject(err) }) as unknown as Db;
 
@@ -104,7 +107,7 @@ describe('checkPostgres', () => {
 });
 
 describe('checkRedis', () => {
-  const url = 'redis://:s3cret@localhost:6380';
+  const url = withCredentials('redis://localhost:6380', '', 's3cret');
 
   function fakeRedis(status: string, ping: () => Promise<string> = async () => 'PONG') {
     return Object.assign(new EventEmitter(), { status, ping }) as unknown as Redis;

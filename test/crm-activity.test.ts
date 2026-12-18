@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { describeEvent } from '../src/crm/activity.js';
 import type { LeadEventType } from '../src/generated/prisma/client.js';
+import { PHONES } from './fixtures/synthetic.js';
 
 const at = new Date('2026-09-23T15:00:00Z');
 const describe_ = (
@@ -32,10 +33,10 @@ describe('describeEvent', () => {
     ],
     [
       'message_sent',
-      { kind: 'first_contact', template: 'first_contact_whatsapp', to: '+5511987654321' },
+      { kind: 'first_contact', template: 'first_contact_whatsapp', to: PHONES.sp.e164 },
       'whatsapp',
       'LeadFlow: WhatsApp first contact sent',
-      'Template: first_contact_whatsapp\nTo: +5511987654321',
+      `Template: first_contact_whatsapp\nTo: ${PHONES.sp.e164}`,
     ],
     [
       'message_failed',
