@@ -148,3 +148,6 @@ vite.config.ts.timestamp-*
 
 # Dry-run records (DRY_RUN_RECORD_PATH) and other local runtime output
 var/
+
+.claude
+docs
